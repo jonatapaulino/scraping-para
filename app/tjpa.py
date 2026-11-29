@@ -1,0 +1,122 @@
+"""Folha de pagamento do Tribunal de Justica do Para (TJPA).
+
+Fonte: 'Consulta Remuneracao' do portal de transparencia do TJPA
+  https://apps.tjpa.jus.br/csp/tjpa/cnj/transparenciaClientesV3TJPA.csp
+A consulta e uma tabela HTML paginada (parametro `pag`, ~9 servidores por
+pagina), sem captcha. O TJPA so publica alguns meses por ano (hoje: outubro,
+novembro e dezembro; desde 2012). Mes sem publicacao responde "A consulta nao
+esta disponivel p/ o periodo solicitado" — o coletor devolve zero linhas e a
+unidade fica como SEM_DADOS.
+
+Cada pagina leva ~6 s no servidor deles; as paginas de um mes sao pedidas em
+paralelo (TJPA_CONCURRENCY, padrao 3) para o mes caber em ~20 min."""
+
+import logging
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from typing import Iterator, Optional
+
+from bs4 import BeautifulSoup
+
+from app import config, http_client
+
+log = logging.getLogger(__name__)
+
+TJPA_SIGLA = "TJPA"
+TJPA_URL = f"{config.TJPA_BASE}/csp/tjpa/cnj/consultaV3TJPA.csp"
+TIPOS_FOLHA = {"1": "Normal", "2": "Suplementar"}
+_INDISPONIVEL = "não está disponível"
+
+
+def tjpa_periods() -> list[dict]:
+    """Meses de 2012-09 ate hoje. O TJPA nao lista os meses publicados — mes
+    sem dados vira SEM_DADOS depois de uma unica consulta."""
+    hoje = datetime.now()
+    out = []
+    for ano in range(2012, hoje.year + 1):
+        for mes in range(1, 13):
+            if (ano, mes) < (2012, 9) or (ano, mes) > (hoje.year, hoje.month):
+                continue
+            out.append({"ano": ano, "mes": mes})
+    return out
+
+
+def tjpa_orgaos(ano, mes) -> list[dict]:
+    return [{"sigla": TJPA_SIGLA, "orgao": "Tribunal de Justiça do Estado do Pará"}]
+
+
+def _pagina(client, ano: int, mes: int, tipo: str, pag: int) -> str:
+    """HTML de uma pagina (com novas tentativas — o servidor deles oscila)."""
+    ultimo = None
+    for tentativa in range(4):
+        try:
+            resp = client.get(
+                TJPA_URL,
+                params={"nome": "", "mes": mes, "ano": ano, "tipoFolha": tipo, "pI": "", "pag": pag},
+            )
+            resp.raise_for_status()
+            return resp.content.decode("iso-8859-1")
+        except Exception as e:  # rede/5xx: tenta de novo
+            ultimo = e
+            time.sleep(2 * (tentativa + 1))
+    raise ultimo
+
+
+def _numero(txt: str) -> Optional[float]:
+    """'19.380,10' -> 19380.1"""
+    txt = (txt or "").strip().replace(".", "").replace(",", ".")
+    try:
+        return float(txt)
+    except ValueError:
+        return None
+
+
+def _linhas(html: str) -> list[dict]:
+    soup = BeautifulSoup(html, "html.parser")
+    out = []
+    for tr in soup.select("table.tabelaDados tr"):
+        tds = tr.find_all("td")
+        if len(tds) < 6:
+            continue
+        span = tds[1].find("span", class_="detalheServidor")
+        out.append({
+            "matricula": span.get("matr", "") if span else "",
+            "id_servidor": span.get("data-id", "") if span else "",
+            "nome": tds[1].get_text(" ", strip=True),
+            "cargo_funcao": tds[2].get_text(" ", strip=True),
+            "lotacao": tds[3].get_text(" ", strip=True),
+            "bruto": _numero(tds[4].get_text()),
+            "liquido": _numero(tds[5].get_text()),
+        })
+    return out
+
+
+def tjpa_folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if siglas and TJPA_SIGLA not in {str(s).upper() for s in siglas}:
+        return
+    ano, mes = recorte["ano"], recorte["mes"]
+    maximo = config.TJPA_MAX_PAGINAS  # 0 = todas (limite so p/ testes)
+    with http_client.new_client(timeout=120) as client:
+        for tipo, nome_tipo in TIPOS_FOLHA.items():
+            html1 = _pagina(client, ano, mes, tipo, 1)
+            if _INDISPONIVEL in html1:
+                continue
+            primeira = _linhas(html1)
+            if not primeira:
+                continue
+            paginas = max([int(p) for p in re.findall(r"pag=(\d+)", html1)] or [1])
+            if maximo:
+                paginas = min(paginas, maximo)
+            log.info("TJPA folha %d-%02d (%s): %d paginas", ano, mes, nome_tipo, paginas)
+            rodar = lambda pag: _linhas(_pagina(client, ano, mes, tipo, pag))  # noqa: E731
+            registros = list(primeira)
+            if paginas > 1:
+                with ThreadPoolExecutor(max_workers=max(1, config.TJPA_CONCURRENCY)) as ex:
+                    for linhas in ex.map(rodar, range(2, paginas + 1)):
+                        if not linhas:
+                            raise RuntimeError("TJPA: pagina de folha veio vazia (tentar de novo)")
+                        registros.extend(linhas)
+            for r in registros:
+                yield {"ano": ano, "mes": mes, "tipo_folha": nome_tipo, **r}
