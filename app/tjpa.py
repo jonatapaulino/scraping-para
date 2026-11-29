@@ -120,3 +120,64 @@ def tjpa_folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
                         registros.extend(linhas)
             for r in registros:
                 yield {"ano": ano, "mes": mes, "tipo_folha": nome_tipo, **r}
+
+
+# ============ LICITACOES DO TJPA ============
+# API JSON do proprio portal do tribunal (sem captcha): /api/licitacoes/anos,
+# /abertas e /fechadas/<ano>. Cada item traz numero, modalidade, descricao,
+# datas, edital e a lista de anexos. Os arquivos em si ficam em outro servidor
+# (por IP, http) e nao sao baixados aqui — o CSV traz os nomes e links.
+TJPA_API = f"{config.TJPA_PORTAL_BASE}/PortalExterno/api/licitacoes"
+
+
+def _get_lic(client, caminho: str):
+    ultimo = None
+    for tentativa in range(4):
+        try:
+            resp = client.get(f"{TJPA_API}/{caminho}")
+            resp.raise_for_status()
+            corpo = resp.json()
+            return corpo.get("result", corpo) if isinstance(corpo, dict) else corpo
+        except Exception as e:
+            ultimo = e
+            time.sleep(2 * (tentativa + 1))
+    raise ultimo
+
+
+def tjpa_lic_periods() -> list[dict]:
+    with http_client.new_client(timeout=60) as client:
+        anos = _get_lic(client, "anos")
+    return [{"ano": int(a), "mes": None} for a in sorted(anos)]
+
+
+def tjpa_lic_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if siglas and TJPA_SIGLA not in {str(s).upper() for s in siglas}:
+        return
+    ano = recorte["ano"]
+    with http_client.new_client(timeout=90) as client:
+        itens = [("Encerrada", i) for i in (_get_lic(client, f"fechadas/{ano}") or [])]
+        # abertas podem ser de qualquer ano: entram no ano da data de abertura
+        itens += [
+            ("Aberta", i) for i in (_get_lic(client, "abertas") or [])
+            if str(i.get("dataAbertura") or "")[6:10] == str(ano)
+        ]
+    vistos = set()
+    for situacao, it in itens:
+        if it.get("id") in vistos:
+            continue
+        vistos.add(it.get("id"))
+        anexos = it.get("anexos") or []
+        yield {
+            "ano": ano,
+            "id": it.get("id"),
+            "numero": it.get("numero"),
+            "modalidade": it.get("modalidade"),
+            "situacao": situacao,
+            "descricao": " ".join(str(it.get("descricao") or "").split()),
+            "data_abertura": it.get("dataAbertura"),
+            "data_encerramento": it.get("dataEncerramento"),
+            "edital": it.get("linkEdital"),
+            "qtd_anexos": len(anexos),
+            "anexos": " | ".join(f"{a.get('descricao')} ({a.get('link')})" for a in anexos),
+            "qtd_comunicados": len(it.get("comunicados") or []),
+        }
