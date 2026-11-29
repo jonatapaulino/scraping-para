@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import datasets, despesas, folha
+from app import datasets, despesas, folha, tjpa
 
 
 @dataclass(frozen=True)
@@ -74,6 +74,14 @@ DATASETS: dict[str, DatasetSpec] = {
     "pncp_contratos": DatasetSpec("pncp_contratos", "ano", datasets.pncp_periods,
                                   datasets.pncp_orgaos, datasets.pncp_contratos_iter,
                                   datasets.pncp_contratos_docs),
+    "empenhos_ug": DatasetSpec("empenhos_ug", "mes", datasets.empenhos_periods,
+                               datasets.empenhos_ug_orgaos, datasets.empenhos_ug_iter,
+                               incluir_em_todos=False),
+    "despesas_ug": DatasetSpec("despesas_ug", "mes", despesas.list_periods,
+                               datasets.despesas_ug_orgaos, datasets.despesas_ug_iter,
+                               incluir_em_todos=False),
+    "tjpa_folha": DatasetSpec("tjpa_folha", "mes", tjpa.tjpa_periods, tjpa.tjpa_orgaos,
+                              tjpa.tjpa_folha_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),

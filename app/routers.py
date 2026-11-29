@@ -998,6 +998,8 @@ _DATASET_PT = {
     "bens_moveis": "Bens móveis", "bens_imoveis": "Bens imóveis",
     "transf_voluntarias": "Convênios", "licitacoes": "Licitações (convênios)",
     "pncp_contratos": "Contratos PNCP", "diario_oficial": "Diário Oficial (IOEPA)",
+    "tjpa_folha": "Folha do TJPA (Tribunal de Justiça)",
+    "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
 }

@@ -18,6 +18,7 @@ from typing import Iterator, Optional
 from urllib.parse import unquote
 
 from app import config, http_client
+from app import despesas
 from app.folha import _cached
 
 log = logging.getLogger(__name__)
@@ -767,3 +768,130 @@ def diario_docs(recorte, siglas):
             "sub": str(ed["ano"]),
             "nome": ed["arquivo"],
         }
+
+
+# ============ UNIDADES GESTORAS (UG): empenhos e despesas por unidade ============
+# O portal publica fundos e encargos como UNIDADES GESTORAS dentro de um orgao
+# maior (ex.: FINANPREV, FUNPREV e SPSM dentro do IGEPPS; FEMA dentro da SEMAS).
+# Os datasets 'empenhos' e 'despesas' ja trazem esses valores, mas somados no
+# orgao-pai e sem o campo da UG. Estes datasets quebram por UG: um arquivo por UG.
+# Ids de orgao/UG MUDAM por ano — sempre resolvidos pelo ano do recorte.
+DSP_ROOT = config.DESPESAS_API_BASE.removesuffix("/despesas")
+
+
+def _rotulos_unicos(itens):
+    """Define 'label' unico por UG: a sigla da API; se a mesma sigla existir em
+    mais de um orgao, qualifica com a sigla do orgao-pai ('ENC (SEFA)')."""
+    cont = {}
+    for u in itens:
+        cont[u["sigla_api"].upper()] = cont.get(u["sigla_api"].upper(), 0) + 1
+    for u in itens:
+        dup = cont[u["sigla_api"].upper()] > 1
+        u["label"] = f"{u['sigla_api']} ({u['pai']})" if dup else u["sigla_api"]
+    return itens
+
+
+def _ugs_empenhos(ano):
+    """[{label, sigla_api, nome, pai, id_orgao, id_ug}] das UGs do ano (empenhos)."""
+
+    def _get():
+        itens = []
+        for o in _data(_get_json(f"{EMP_BASE}/filtros/orgaos-empenho", {"ano": ano})):
+            ugs = _data(_get_json(
+                f"{EMP_BASE}/filtros/unidades-gestoras-empenho",
+                {"orgao": o["id_orgao"], "ano": ano},
+            ))
+            for u in ugs:
+                itens.append({
+                    "sigla_api": str(u.get("sigla") or u["unidade_gestora"]).strip(),
+                    "nome": str(u["unidade_gestora"]).strip(),
+                    "pai": o["sigla"], "id_orgao": o["id_orgao"], "id_ug": u["id_ug"],
+                })
+        return _rotulos_unicos(itens)
+
+    return _cached(f"emp:ugs:{ano}", _get)
+
+
+def _ugs_despesas(ano):
+    """Idem, pela API de despesas (ids e nomes proprios; 'pai_nome' = nome do
+    orgao como vem nas linhas de despesas, sem o sufixo '-SIGLA')."""
+
+    def _get():
+        itens = []
+        for o in despesas.list_orgaos(ano):
+            nome = str(o.get("orgao") or "").strip()
+            suf = f"-{o['sigla']}"
+            pai_nome = nome[: -len(suf)] if nome.endswith(suf) else nome
+            ugs = _data(_get_json(
+                f"{DSP_ROOT}/filtros/unidades-gestoras-despesa",
+                {"orgao": o["id_orgao"], "ano": ano},
+            ))
+            for u in ugs:
+                itens.append({
+                    "sigla_api": str(u.get("sigla") or u["unidade_gestora"]).strip(),
+                    "nome": str(u["unidade_gestora"]).strip(),
+                    "pai": o["sigla"], "pai_nome": pai_nome,
+                    "id_orgao": o["id_orgao"], "id_ug": u["id_ug"],
+                })
+        return _rotulos_unicos(itens)
+
+    return _cached(f"dsp:ugs:{ano}", _get)
+
+
+def _orgaos_ug(itens):
+    return [{"sigla": u["label"], "orgao": f"{u['nome']} ({u['pai']})"} for u in itens]
+
+
+def _alvo_ug(siglas):
+    """Conjunto de rotulos-pasta selecionados, ou None (todas as UGs)."""
+    from app import transparencia
+
+    return {transparencia.orgao_slug(s) for s in siglas} if siglas else None
+
+
+def empenhos_ug_orgaos(ano, mes):
+    return _orgaos_ug(_ugs_empenhos(ano))
+
+
+def empenhos_ug_iter(recorte, siglas):
+    from app import transparencia
+
+    ano, mes = recorte["ano"], recorte["mes"]
+    alvo = _alvo_ug(siglas)
+    for ug in _ugs_empenhos(ano):
+        if alvo is not None and transparencia.orgao_slug(ug["label"]) not in alvo:
+            continue
+        body = _get_json(
+            f"{EMP_BASE}/notas-empenho",
+            {"ano": ano, "mes": mes, "orgao": ug["id_orgao"], "unidade": ug["id_ug"],
+             "pagina": 1, "qtdRegistros": 100000},
+        )
+        for row in _data(body):
+            yield {**row, "unidade_gestora": ug["nome"], "sigla_ug": ug["sigla_api"]}
+
+
+def despesas_ug_orgaos(ano, mes):
+    return _orgaos_ug(_ugs_despesas(ano))
+
+
+def despesas_ug_iter(recorte, siglas):
+    """Execucao orcamentaria (orcado/empenhado/liquidado/pago) por UG no mes."""
+    from app import transparencia
+
+    ano, mes = recorte["ano"], recorte["mes"]
+    alvo = _alvo_ug(siglas)
+    por_pai = {}
+    for ug in _ugs_despesas(ano):
+        if alvo is not None and transparencia.orgao_slug(ug["label"]) not in alvo:
+            continue
+        por_pai.setdefault(ug["id_orgao"], (ug["pai_nome"], []))[1].append(ug)
+    for pai_nome, ugs in por_pai.values():
+        por_nome = {transparencia._chave(u["nome"]): u for u in ugs}
+        body = _get_json(
+            f"{DSP_ROOT}/despesas/detalhamento/ug",
+            {"ano": ano, "mesInicio": mes, "mesFim": mes, "qtdRegistros": 1000, "orgao": pai_nome},
+        )
+        for row in _data(body):
+            ug = por_nome.get(transparencia._chave(row.get("unidade_gestora")))
+            if ug is not None:
+                yield {**row, "sigla_ug": ug["sigla_api"]}
