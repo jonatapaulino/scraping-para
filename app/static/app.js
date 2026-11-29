@@ -715,8 +715,9 @@ async function loadFolhaOpcoes() {
       restauraPeriodo($("folha-de"), periodoEscolhido.de, "primeiro");
       restauraPeriodo($("folha-ate"), periodoEscolhido.ate, "ultimo");
     }
-    let base = o.orgaos;
-    if (ds !== "*" && ds !== "despesas") {
+    const ehUG = ds.endsWith("_ug"); // lista propria de unidades gestoras (sem a base de órgãos)
+    let base = ehUG ? [] : o.orgaos;
+    if (!ehUG && ds !== "*" && ds !== "despesas") {
       try {
         base = (await api("/transparencia/opcoes?dataset=despesas")).orgaos;
       } catch (e) {
@@ -724,7 +725,7 @@ async function loadFolhaOpcoes() {
       }
     }
     // Diário Oficial (IOEPA) fica sempre na lista; só é marcável no dataset dele
-    if (!base.some((g) => g.sigla === "IOEPA")) {
+    if (!ehUG && !base.some((g) => g.sigla === "IOEPA")) {
       base = [...base, { sigla: "IOEPA", orgao: "Imprensa Oficial do Estado — Diário Oficial" }];
     }
     $("folha-orgaos-checks").innerHTML =
