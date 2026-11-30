@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import alepa, datasets, despesas, dpepa, folha, tcm, tjpa
+from app import alepa, datasets, despesas, dpepa, folha, mppa, tcm, tjpa
 
 
 @dataclass(frozen=True)
@@ -134,6 +134,18 @@ DATASETS: dict[str, DatasetSpec] = {
                                   tcm.pagamentos_iter, incluir_em_todos=False),
     "tcm_receitas": DatasetSpec("tcm_receitas", "ano", tcm.receitas_periods, tcm.tcm_orgaos,
                                 tcm.receitas_iter, incluir_em_todos=False),
+    "mppa_folha": DatasetSpec("mppa_folha", "mes", mppa.folha_periods, mppa.mppa_orgaos,
+                                mppa.folha_iter, incluir_em_todos=False),
+    "mppa_empenhos": DatasetSpec("mppa_empenhos", "ano", mppa.anos_periods, mppa.mppa_orgaos,
+                                   mppa.empenhos_iter, incluir_em_todos=False),
+    "mppa_pagamentos": DatasetSpec("mppa_pagamentos", "ano", mppa.anos_periods, mppa.mppa_orgaos,
+                                     mppa.pagamentos_iter, incluir_em_todos=False),
+    "mppa_diarias": DatasetSpec("mppa_diarias", "ano", mppa.anos_periods, mppa.mppa_orgaos,
+                                  mppa.diarias_iter, incluir_em_todos=False),
+    "mppa_despesas": DatasetSpec("mppa_despesas", "ano", mppa.anos_periods, mppa.mppa_orgaos,
+                                   mppa.despesas_iter, incluir_em_todos=False),
+    "mppa_receitas": DatasetSpec("mppa_receitas", "ano", mppa.anos_periods, mppa.mppa_orgaos,
+                                   mppa.receitas_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),
