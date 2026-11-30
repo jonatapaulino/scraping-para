@@ -1013,6 +1013,8 @@ _DATASET_PT = {
     "alepa_obras": "Obras da ALEPA",
     "tcm_folha": "Folha do TCM-PA (Tribunal de Contas dos Municípios)",
     "tcm_empenhos": "Notas de empenho do TCM-PA",
+    "tcm_despesas": "Despesas por empenho do TCM-PA", "tcm_diarias": "Diárias do TCM-PA",
+    "tcm_pagamentos": "Pagamentos do TCM-PA (ordem cronológica)",
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
