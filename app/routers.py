@@ -999,6 +999,7 @@ _DATASET_PT = {
     "transf_voluntarias": "Convênios", "licitacoes": "Licitações (convênios)",
     "pncp_contratos": "Contratos PNCP", "diario_oficial": "Diário Oficial (IOEPA)",
     "tjpa_folha": "Folha do TJPA (Tribunal de Justiça)",
+    "tjpa_licitacoes": "Licitações do TJPA",
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
