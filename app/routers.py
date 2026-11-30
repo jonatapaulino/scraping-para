@@ -1000,6 +1000,7 @@ _DATASET_PT = {
     "pncp_contratos": "Contratos PNCP", "diario_oficial": "Diário Oficial (IOEPA)",
     "tjpa_folha": "Folha do TJPA (Tribunal de Justiça)",
     "tjpa_licitacoes": "Licitações do TJPA",
+    "tjpa_empenhos": "Empenhos do TJPA, FRJ e FRC",
     "dpepa_folha": "Folha da Defensoria (DPE-PA)", "dpepa_despesas": "Despesas por empenho da Defensoria",
     "dpepa_receitas": "Receitas da Defensoria", "dpepa_licitacoes": "Licitações da Defensoria",
     "dpepa_convenios": "Convênios da Defensoria", "dpepa_contratos": "Contratos da Defensoria",

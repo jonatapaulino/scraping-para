@@ -84,6 +84,8 @@ DATASETS: dict[str, DatasetSpec] = {
                               tjpa.tjpa_folha_iter, incluir_em_todos=False),
     "tjpa_licitacoes": DatasetSpec("tjpa_licitacoes", "ano", tjpa.tjpa_lic_periods, tjpa.tjpa_orgaos,
                                    tjpa.tjpa_lic_iter, incluir_em_todos=False),
+    "tjpa_empenhos": DatasetSpec("tjpa_empenhos", "mes", tjpa.tjpa_emp_periods, tjpa.tjpa_emp_orgaos,
+                                 tjpa.tjpa_emp_iter, incluir_em_todos=False),
     "dpepa_folha": DatasetSpec("dpepa_folha", "mes", dpepa.folha_periods, dpepa.dpepa_orgaos,
                                dpepa.folha_iter, incluir_em_todos=False),
     "dpepa_despesas": DatasetSpec("dpepa_despesas", "mes", dpepa.despesas_periods, dpepa.dpepa_orgaos,

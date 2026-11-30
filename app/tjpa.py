@@ -181,3 +181,97 @@ def tjpa_lic_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
             "anexos": " | ".join(f"{a.get('descricao')} ({a.get('link')})" for a in anexos),
             "qtd_comunicados": len(it.get("comunicados") or []),
         }
+
+
+# ------------------------------------------- empenhos por credor (Thema GRP)
+# A pagina "Consulta Pagamentos Empenho" do portal embute um componente da
+# Thema (tjpa.thema.inf.br) que consulta uma API GraphQL com um token publico
+# (usuario generico "portaltransparencia") escrito no proprio HTML da pagina,
+# o mesmo que o navegador de qualquer visitante usa. O token e lido da pagina a
+# cada coleta (nao fica fixo no codigo). Somente leitura: buscaEmpenhoCredor.
+# Dados desde 2020. Unidades ("administracao"): TJPA, FRJ e FRC.
+TJPA_EMP_PAGINA = (f"{config.TJPA_PORTAL_BASE}/PortalExterno/institucional/"
+                   "Transparencia-Res.215-2015---CNJ/1626382-consulta-pagamentos-empenho.xhtml")
+TJPA_EMP_API = f"{config.TJPA_THEMA_BASE}/infra/apigw/transparencia/bff/"
+UNIDADES_EMP = {
+    "TJPA": (1, "Tribunal de Justiça do Estado do Pará - 040101"),
+    "FRJ": (2, "Fundo de Reaparelhamento do Judiciário - 040102"),
+    "FRC": (3, "Fundo de Apoio ao Registro Civil do Estado - 040103"),
+}
+_Q_EMPENHOS = """query buscaEmpenhoCredor($criterio: FiltroEmpenhoCredor) {
+  buscaEmpenhoCredor(criterio: $criterio) {
+    result {
+      sequencial administracao { codigo nome } exercicio numeroEmpenho dataEmpenho
+      inscricao recurso destinacao credor { cpfCnpj inscricao nome }
+      situacaoPagamento valorEmpenho valorAnulado valorLiquidado valorPago valorAPagar
+      modalidadeLicitacao tipoLicitacao descricao valorOriginal valorReforco totalReforco
+    }
+  }
+}"""
+_MESES_EN = {m: i for i, m in enumerate(
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], 1)}
+
+
+def tjpa_emp_periods() -> list[dict]:
+    hoje = datetime.now()
+    return [{"ano": a, "mes": m} for a in range(2020, hoje.year + 1) for m in range(1, 13)
+            if (a, m) <= (hoje.year, hoje.month)]
+
+
+def tjpa_emp_orgaos(ano=None, mes=None) -> list[dict]:
+    return [{"sigla": s, "orgao": nome} for s, (_, nome) in UNIDADES_EMP.items()]
+
+
+def _token_publico(client) -> str:
+    h = client.get(TJPA_EMP_PAGINA).text
+    m = re.search(r'user-token="([^"]+)"', h)
+    if not m:
+        raise RuntimeError("TJPA: token publico nao encontrado na pagina de consulta")
+    return m.group(1)
+
+
+def _data_js(v) -> Optional[str]:
+    """'Fri Nov 27 2026 00:00:00 GMT-0300 (...)' -> '2026-11-27'."""
+    m = re.match(r"\w{3} (\w{3}) (\d{2}) (\d{4})", str(v or ""))
+    return f"{m.group(3)}-{_MESES_EN.get(m.group(1), 0):02d}-{m.group(2)}" if m else v
+
+
+def tjpa_emp_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    quer = {str(s).upper() for s in siglas} if siglas else set(UNIDADES_EMP)
+    adm = [cod for s, (cod, _) in UNIDADES_EMP.items() if s in quer]
+    if not adm:
+        return
+    sigla_de = {cod: s for s, (cod, _) in UNIDADES_EMP.items()}
+    ano, mes = recorte["ano"], recorte["mes"]
+    ultimo = (datetime(ano + (mes == 12), mes % 12 + 1, 1) - datetime(ano, mes, 1)).days
+    corpo = {"operationName": "buscaEmpenhoCredor", "query": _Q_EMPENHOS, "variables": {"criterio": {
+        "dataEmpenhoInicio": f"{ano}-{mes:02d}-01", "dataEmpenhoFim": f"{ano}-{mes:02d}-{ultimo:02d}",
+        "administracao": adm}}}
+    erro = None
+    for tentativa in range(3):
+        try:
+            with http_client.new_client(timeout=300) as c:
+                h = {"Authorization": f"Bearer {_token_publico(c)}", "Content-Type": "application/json",
+                     "Referer": f"{config.TJPA_PORTAL_BASE}/"}
+                r = c.post(TJPA_EMP_API, json=corpo, headers=h)
+                r.raise_for_status()
+                j = r.json()
+            if j.get("errors"):
+                raise RuntimeError(f"TJPA empenhos: {j['errors']}")
+            break
+        except Exception as e:
+            erro = e
+            time.sleep(5 * (tentativa + 1))
+    else:
+        raise erro
+    linhas = ((j.get("data") or {}).get("buscaEmpenhoCredor") or {}).get("result") or []
+    for e in linhas:
+        adm_e = e.pop("administracao", None) or {}
+        cred = e.pop("credor", None) or {}
+        yield {"ug_sigla": sigla_de.get(adm_e.get("codigo"), adm_e.get("nome")),
+               "unidade": adm_e.get("nome"),
+               **{k: v for k, v in e.items() if k != "dataEmpenho"},
+               "data_empenho": _data_js(e.get("dataEmpenho")),
+               "credor_cpf_cnpj": cred.get("cpfCnpj"), "credor_nome": cred.get("nome"),
+               "credor_inscricao": cred.get("inscricao")}
+    log.info("TJPA empenhos %d/%02d: %d linhas", ano, mes, len(linhas))

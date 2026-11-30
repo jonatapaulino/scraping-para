@@ -131,6 +131,7 @@ ALEPA_SIGEP_CONCURRENCY = _int("ALEPA_SIGEP_CONCURRENCY", 4)
 ALEPA_DASH_BASE = os.getenv("ALEPA_DASH_BASE", "https://alepa.quartertec.com.br")
 DPEPA_API_BASE = os.getenv("DPEPA_API_BASE", "https://services.defensoria.pa.def.br/api-transparencia/v2")
 TJPA_BASE = os.getenv("TJPA_BASE", "https://apps.tjpa.jus.br")
+TJPA_THEMA_BASE = os.getenv("TJPA_THEMA_BASE", "https://tjpa.thema.inf.br")
 TJPA_PORTAL_BASE = os.getenv("TJPA_PORTAL_BASE", "https://www.tjpa.jus.br")
 TJPA_CONCURRENCY = _int("TJPA_CONCURRENCY", 3)
 TJPA_MAX_PAGINAS = _int("TJPA_MAX_PAGINAS", 0)  # 0 = todas; so p/ testes
