@@ -724,12 +724,24 @@ async function loadFolhaOpcoes() {
         base = o.orgaos; // sem a lista base: mostra só os do dataset
       }
     }
+    // "todos os datasets": entram também os órgãos dos outros poderes (ALEPA,
+    // MPPA, TCM-PA, DPE-PA, TJPA...) — marcar um deles põe na fila só os datasets dele
+    let doDataset = o.orgaos;
+    if (ds === "*") {
+      try {
+        const extras = await api("/transparencia/orgaos-extras");
+        base = [...base, ...extras];
+        doDataset = [...doDataset, ...extras];
+      } catch (e) {
+        /* sem a lista extra: segue só com o Executivo */
+      }
+    }
     // Diário Oficial (IOEPA) fica sempre na lista; só é marcável no dataset dele
     if (!ehUG && !base.some((g) => g.sigla === "IOEPA")) {
       base = [...base, { sigla: "IOEPA", orgao: "Imprensa Oficial do Estado — Diário Oficial" }];
     }
     $("folha-orgaos-checks").innerHTML =
-      base.length || o.orgaos.length ? montaOrgaos(base, o.orgaos) : '<span class="empty">sem órgãos</span>';
+      base.length || doDataset.length ? montaOrgaos(base, doDataset) : '<span class="empty">sem órgãos</span>';
     // reaplica o estado atual de "todos" (a lista acaba de ser recriada)
     const todosOn = $("folha-todos").checked;
     document.querySelectorAll("#folha-orgaos-checks input").forEach((c) => {

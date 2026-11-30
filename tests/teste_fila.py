@@ -1,7 +1,7 @@
 """Fila automatica: uma por vez, avanca sozinha, falha nao trava."""
 from sqlalchemy import update
 
-from app import routers, tasks
+from app import routers, tasks, transparencia
 from app.database import SessionLocal, init_db
 from app.models import ColetaFila, JobStatus, ScrapingJob
 from app.schemas import FolhaStartRequest
@@ -37,7 +37,18 @@ with SessionLocal() as s:
     routers.enfileirar(FolhaStartRequest(dataset="folha", ano_ini=2019, mes_ini=1, ano_fim=2025, mes_fim=12,
                                          orgaos=["SESPA"]), s)
 n = r["adicionados"]
-check(n == 14, f"'todos os datasets' vira {n} itens na fila (+1 avulso)")
+# 'todos' = datasets do Executivo (incluir_em_todos) + os dos portais proprios
+# (TJPA, DPE, ALEPA, TCM, MPPA, SIGPLAN)
+esperado = len(transparencia.plano_todos(None))
+check(n == esperado and esperado > 14, f"'todos os datasets' vira {n} itens na fila (+1 avulso)")
+check({"alepa_folha", "mppa_folha", "sigplan_acoes"} <= {d for d, _ in transparencia.plano_todos(None)},
+      "'todos' inclui os datasets dos orgaos novos")
+so_alepa = transparencia.plano_todos(["ALEPA"])
+check(so_alepa and all(d.startswith("alepa_") for d, _ in so_alepa),
+      "marcar so ALEPA em 'todos' poe na fila so os datasets da ALEPA")
+misto = dict(transparencia.plano_todos(["SESPA", "FRJ"]))
+check(misto.get("folha") == ["SESPA"] and misto.get("tjpa_empenhos") == ["FRJ"],
+      "selecao mista: Executivo recebe so SESPA, TJPA recebe so FRJ")
 
 tasks.avancar_fila()
 f = fila()
