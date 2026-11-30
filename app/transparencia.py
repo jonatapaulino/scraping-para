@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import alepa, datasets, despesas, dpepa, folha, mppa, tcm, tjpa
+from app import alepa, datasets, despesas, dpepa, folha, mppa, sigplan, tcm, tjpa
 
 
 @dataclass(frozen=True)
@@ -148,6 +148,26 @@ DATASETS: dict[str, DatasetSpec] = {
                                    mppa.despesas_iter, incluir_em_todos=False),
     "mppa_receitas": DatasetSpec("mppa_receitas", "ano", mppa.anos_periods, mppa.mppa_orgaos,
                                    mppa.receitas_iter, incluir_em_todos=False),
+    "sigplan_convenios_entidades": DatasetSpec("sigplan_convenios_entidades", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                                 sigplan.ITERS["sigplan_convenios_entidades"], incluir_em_todos=False),
+    "sigplan_convenios_prefeituras": DatasetSpec("sigplan_convenios_prefeituras", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                                   sigplan.ITERS["sigplan_convenios_prefeituras"], incluir_em_todos=False),
+    "sigplan_convenios_pref_obras": DatasetSpec("sigplan_convenios_pref_obras", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                                  sigplan.ITERS["sigplan_convenios_pref_obras"], incluir_em_todos=False),
+    "sigplan_convenios_pref_obras_sf": DatasetSpec("sigplan_convenios_pref_obras_sf", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                                     sigplan.ITERS["sigplan_convenios_pref_obras_sf"], incluir_em_todos=False),
+    "sigplan_acoes": DatasetSpec("sigplan_acoes", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                   sigplan.ITERS["sigplan_acoes"], incluir_em_todos=False),
+    "sigplan_invest_obras": DatasetSpec("sigplan_invest_obras", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                          sigplan.ITERS["sigplan_invest_obras"], incluir_em_todos=False),
+    "sigplan_invest_obras_sf": DatasetSpec("sigplan_invest_obras_sf", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                             sigplan.ITERS["sigplan_invest_obras_sf"], incluir_em_todos=False),
+    "sigplan_invest_equipamentos": DatasetSpec("sigplan_invest_equipamentos", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                                 sigplan.ITERS["sigplan_invest_equipamentos"], incluir_em_todos=False),
+    "sigplan_programas_ano": DatasetSpec("sigplan_programas_ano", "ano", sigplan.anos_periods, sigplan.sigplan_orgaos,
+                                           sigplan.ITERS["sigplan_programas_ano"], incluir_em_todos=False),
+    "sigplan_programas_ppa": DatasetSpec("sigplan_programas_ppa", "snapshot", lambda: [], sigplan.sigplan_orgaos,
+                                           sigplan.ITERS["sigplan_programas_ppa"], incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),
