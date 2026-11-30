@@ -1004,6 +1004,8 @@ _DATASET_PT = {
     "dpepa_receitas": "Receitas da Defensoria", "dpepa_licitacoes": "Licitações da Defensoria",
     "dpepa_convenios": "Convênios da Defensoria", "dpepa_contratos": "Contratos da Defensoria",
     "alepa_folha": "Folha da ALEPA (SIGEP)",
+    "alepa_quadro_pessoal": "Quadro de pessoal da ALEPA", "alepa_estagiarios": "Estagiários da ALEPA",
+    "alepa_diarias": "Diárias da ALEPA", "alepa_receitas": "Receitas (repasses) da ALEPA",
     "alepa_despesas": "Despesas por empenho da ALEPA",
     "alepa_pagamentos": "Pagamentos da ALEPA (ordem cronológica)",
     "alepa_verba_indenizatoria": "Verba indenizatória da ALEPA",

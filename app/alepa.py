@@ -16,6 +16,7 @@ Faltam: diarias dos servidores (dashboard54, depende de parametro) e receitas
 (dashboard51, depende de filtro de ano)."""
 
 import html
+import json
 import logging
 import re
 import time
@@ -50,6 +51,12 @@ PAINEIS = {
     "alepa_licitacoes": ("dashboard59", "gridDashboardItem2"),
     "alepa_terceirizados": ("dashboard62", "gridDashboardItem1"),
     "alepa_obras": ("dashboard53", "gridDashboardItem6"),
+    "alepa_diarias": ("dashboard54", "gridDashboardItem1"),        # diarias (servidores e deputados)
+}
+# parametros obrigatorios de alguns paineis (sem eles a grade volta vazia)
+PARAMETROS = {
+    "alepa_diarias": [{"name": "SomenteDeputados", "value": "False", "type": "System.Boolean",
+                       "allowMultiselect": False, "selectAll": False}],
 }
 
 _DATA_ISO = re.compile(r"^(\d{4}-\d{2}-\d{2})T00:00:00(\.0+)?$")
@@ -64,12 +71,15 @@ def alepa_orgaos(ano=None, mes=None) -> list[dict]:
     return out
 
 
-def _get(client, dash: str, item: str) -> dict:
+def _get(client, dash: str, item: str, extra: Optional[dict] = None) -> dict:
+    """extra: 'parameters' / 'query' (JSON) no formato do cliente DevExpress."""
     ultimo = None
+    params = {"dashboardId": dash, "itemId": item}
+    for k, v in (extra or {}).items():
+        params[k] = v if isinstance(v, str) else json.dumps(v)
     for tentativa in range(4):
         try:
-            r = client.get(f"{BASE}/api/dashboard/data",
-                           params={"dashboardId": dash, "itemId": item}, headers=_H)
+            r = client.get(f"{BASE}/api/dashboard/data", params=params, headers=_H)
             r.raise_for_status()
             return r.json()
         except Exception as e:
@@ -126,7 +136,8 @@ def _iter(slug: str):
     def iter_rows(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
         quer = {str(s).upper() for s in siglas} if siglas else None
         with http_client.new_client(timeout=300) as c:
-            j = _get(c, dash, item)
+            extra = {"parameters": PARAMETROS[slug]} if slug in PARAMETROS else None
+            j = _get(c, dash, item, extra)
         n = 0
         for linha in linhas_grade(j):
             col = _coluna_ug(linha)
@@ -142,6 +153,35 @@ def _iter(slug: str):
 
 ITERS = {slug: _iter(slug) for slug in PAINEIS}
 
+
+
+# --------------------------------------------------------- receitas (ano)
+# dashboard51 "Repasses Recebidos": a grade so tem Mes (sem ano) e soma todos os
+# anos; aplica-se o filtro mestre do combo de ano e abre-se cada mes (DrillDown)
+# para ter a descricao de cada repasse. So a UG ALEPA (010101) aparece aqui.
+_DIM_ANO_REC = {"@DataMember": "AnoFiltro", "@Name": "Ano", "@SortOrder": "Descending",
+                "@DefaultId": "DataItem0", "@ItemType": "Dimension"}
+
+
+def receitas_periods() -> list[dict]:
+    return [{"ano": a, "mes": None} for a in range(2021, datetime.now().year + 1)]  # combo: 2021+
+
+
+def receitas_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if siglas and ALEPA_SIGLA not in {str(s).upper() for s in siglas}:
+        return
+    ano = str(recorte["ano"])
+    filtro = [{"dimensions": [_DIM_ANO_REC], "values": [[ano]]}]
+    with http_client.new_client(timeout=300) as c:
+        meses = _get(c, "dashboard51", "gridDashboardItem1", {"query": {"Filter": filtro}})
+        nomes = meses["ItemData"]["DataStorageDTO"]["EncodeMaps"].get("DataItem0", [])
+        for mes in nomes:
+            j = _get(c, "dashboard51", "gridDashboardItem1",
+                     {"query": {"Filter": filtro, "DrillDown": [str(mes)]}})
+            for linha in linhas_grade(j):
+                desc = next((v for k, v in linha.items() if k.lower().startswith("descri")), None)
+                yield {"ug_sigla": ALEPA_SIGLA, "ano": int(ano), "mes": mes,
+                       "descricao": desc, "valor": linha.get("Valor")}
 
 # ------------------------------------------------------------ folha (SIGEP)
 # A pagina "Remuneracao de Pessoal" e um iframe do SIGEP:
@@ -252,3 +292,49 @@ def folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
                         linha[k] = v
                 yield linha
     log.info("ALEPA folha %d/%02d: %d servidores", ano, mes, len(lista))
+
+
+# ------------------------------------- quadro de pessoal e estagiarios (SIGEP)
+# Tabelas simples paginadas por GET (&pg=N, base 0), sem filtro de periodo.
+_RE_TH = re.compile(r"<th[^>]*>(.*?)</th>", re.S)
+
+
+def _tabela_sigep(arquivo: str) -> Iterator[dict]:
+    url = f"{SIGEP}/transp/{arquivo}"
+    vistos = set()
+    with http_client.new_client(timeout=120) as c:
+        pg, ultima, cab = 0, 0, None
+        while pg <= ultima:
+            h = c.get(url if pg == 0 else f"{url}?nb=&cb=&lt=&pg={pg}").text
+            ultima = max([ultima, *[int(x) for x in re.findall(r"&pg=(\d+)", h)]])
+            if cab is None:
+                cab = [_slug(_texto(x)) for x in _RE_TH.findall(h)]
+            novos = 0
+            for tr in _RE_TR.findall(h):
+                tds = [_texto(x) for x in _RE_TD.findall(tr)]
+                if not cab or len(tds) != len(cab):
+                    continue
+                linha = dict(zip(cab, tds))
+                chave = tuple(tds)
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+                novos += 1
+                for k, v in linha.items():
+                    if re.fullmatch(r"\d{2}/\d{2}/\d{4}", v):
+                        d, m, a = v.split("/")
+                        linha[k] = f"{a}-{m}-{d}"
+                yield {"ug_sigla": ALEPA_SIGLA, **linha}
+            if not novos and pg > 0:
+                break
+            pg += 1
+
+
+def quadro_pessoal_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if not siglas or ALEPA_SIGLA in {str(s).upper() for s in siglas}:
+        yield from _tabela_sigep("frame_relacaopessoal.php")
+
+
+def estagiarios_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if not siglas or ALEPA_SIGLA in {str(s).upper() for s in siglas}:
+        yield from _tabela_sigep("frame_estagio.php")
