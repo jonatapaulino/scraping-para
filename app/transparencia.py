@@ -114,6 +114,8 @@ DATASETS: dict[str, DatasetSpec] = {
                                  alepa.ITERS["alepa_obras"], incluir_em_todos=False),
     "tcm_folha": DatasetSpec("tcm_folha", "mes", tcm.folha_periods, tcm.tcm_orgaos,
                              tcm.folha_iter, incluir_em_todos=False),
+    "tcm_empenhos": DatasetSpec("tcm_empenhos", "snapshot", lambda: [], tcm.tcm_orgaos,
+                                tcm.empenhos_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),

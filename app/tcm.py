@@ -11,7 +11,7 @@ Fluxo da exportacao (o mesmo do botao "CSV" do navegador):
  4. le o progresso ate complete=true -> 'link' do CSV em /portalsc/_lib/tmp/
 O estado fica na sessao PHP (cookie), entao tudo usa o mesmo client.
 
-Datasets: tcm_folha (mes)."""
+Datasets: tcm_folha (mes), tcm_empenhos (snapshot)."""
 
 import html
 import logging
@@ -74,21 +74,29 @@ def _num(v: str):
 
 
 def _csv(client, ano: int, mes: int) -> str:
-    pagina = client.get(f"{APP}/REMUNERACAO_CONS.php", params={
+    return exporta_csv(client, "REMUNERACAO_CONS", "REMUNERACAO_CONS.php", {
         "var_tipo_servidor": 0, "var_meses": mes, "var_ano": ano,
         "var_order_by_atual": "FUN_NOME ASC", "var_nome": "",
-    }).text
+    })
+
+
+def exporta_csv(client, app: str, pagina_grade: str = "", params: Optional[dict] = None) -> str:
+    """Exportacao CSV nativa de uma grade Scriptcase (app = pasta em /portalsc/)."""
+    url_app = f"{BASE}/portalsc/{app}"
+    pagina = client.get(f"{url_app}/{pagina_grade}", params=params or {}).text
+    if 'name="Fexport"' not in pagina:
+        raise RuntimeError(f"TCM-PA: grade {app} sem exportacao")
     init = re.search(r'name="script_case_init" value="(\d+)"', pagina).group(1)
     fexp = pagina[pagina.find('name="Fexport"'):]
     token = html.unescape(re.search(r'name="csrf_token" value="([^"]*)"', fexp).group(1))
-    ctrl = client.post(f"{APP}/REMUNERACAO_CONS_export_ctrl.php", data={
+    ctrl = client.post(f"{url_app}/{app}_export_ctrl.php", data={
         "nmgp_opcao": "csv", "nm_delim_line": "1", "nm_delim_col": "1", "nm_delim_dados": "1",
         "nm_label_csv": "N", "nmgp_password": "", "SC_module_export": "grid",
         "script_case_init": init, "nm_grid_submit": "1", "csrf_token": token,
     }).text
     gera = html.unescape(re.search(r'["\'](index\.php\?nmgp_opcao=csv[^"\']+)', ctrl).group(1))
     progresso = re.search(r"(/portalsc/_lib/tmp/sc_pb_\w+\.txt)", ctrl).group(1)
-    client.get(f"{APP}/{gera}")
+    client.get(f"{url_app}/{gera}")
     for _ in range(300):
         p = client.get(f"{BASE}{progresso}").json()
         if p.get("complete"):
@@ -139,3 +147,36 @@ def folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
         n += 1
         yield linha
     log.info("TCM-PA folha %d/%02d: %d linhas", ano, mes, n)
+
+
+# ------------------------------------------------- notas de empenho (snapshot)
+# Grade grid_NOTAS_EMPENHO_ORIGINAIS_POR_DATA: todas as notas desde 2004 numa
+# exportacao so (~35 mil linhas, ~40 s). A coluna de valor vem vazia no proprio
+# portal; o valor so aparece na pagina de cada nota (coluna 'link').
+_RE_NOTA = re.compile(r"var_nota_empenho=([^'\"&]+)")
+
+
+def empenhos_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if not _meu(siglas):
+        return
+    with http_client.new_client(timeout=600) as c:
+        texto = exporta_csv(c, "grid_NOTAS_EMPENHO_ORIGINAIS_POR_DATA")
+    n = 0
+    for campos in _linhas_csv(texto):
+        if len(campos) < 4:
+            continue
+        data, benef, total, nota_html = campos[:4]
+        m = _RE_NOTA.search(nota_html)
+        nota = m.group(1) if m else html.unescape(_RE_TAG.sub("", nota_html)).strip()
+        d, mm, a = (data.split("/") + ["", "", ""])[:3]
+        n += 1
+        yield {
+            "data_empenho": f"{a}-{mm}-{d}" if a else data,
+            "ano": int(a) if a.isdigit() else None,
+            "nota_empenho": nota,
+            "beneficiario": benef.strip(),
+            "total_pagamento": _num(total) if total.strip() else None,
+            "link": (f"{BASE}/portalsc/CTRL_NOTA_DE_EMPENHO/CTRL_NOTA_DE_EMPENHO.php"
+                     f"?var_nota_empenho={nota}") if m else None,
+        }
+    log.info("TCM-PA empenhos: %d linhas", n)
