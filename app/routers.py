@@ -813,6 +813,13 @@ def transparencia_opcoes(
     return out
 
 
+@router.get("/transparencia/orgaos-extras")
+def transparencia_orgaos_extras():
+    """Orgaos dos portais proprios (TJPA, DPE, ALEPA, TCM, MPPA, SIGPLAN): entram
+    na lista de 'todos os datasets' do painel junto com os do Executivo."""
+    return transparencia.orgaos_extras()
+
+
 @router.post("/transparencia/start", status_code=status.HTTP_202_ACCEPTED)
 @router.post("/folha/start", status_code=status.HTTP_202_ACCEPTED)
 def transparencia_start(req: FolhaStartRequest, s: Session = Depends(get_session)):
@@ -827,10 +834,9 @@ def transparencia_start(req: FolhaStartRequest, s: Session = Depends(get_session
         jobs = [
             start_dataset_job(
                 s, slug, req.ano_ini, req.mes_ini, req.ano_fim, req.mes_fim,
-                req.orgaos or None, req.force,
+                orgs, req.force,
             )
-            for slug, spec in transparencia.DATASETS.items()
-            if spec.incluir_em_todos
+            for slug, orgs in transparencia.plano_todos(req.orgaos or None)
         ]
         return {"job_ids": [str(j.id) for j in jobs]}
     if transparencia.get_spec(req.dataset) is None:
@@ -882,16 +888,17 @@ def enfileirar(req: FolhaStartRequest, s: Session = Depends(get_session)):
     if (req.ano_ini, req.mes_ini) > (req.ano_fim, req.mes_fim):
         raise HTTPException(400, "Periodo inicial maior que o final")
     if req.dataset == "*":
-        slugs = [k for k, v in transparencia.DATASETS.items() if v.incluir_em_todos]
+        plano = transparencia.plano_todos(req.orgaos or None)
     elif transparencia.get_spec(req.dataset) is not None:
-        slugs = [req.dataset]
+        plano = [(req.dataset, req.orgaos or None)]
     else:
         raise HTTPException(400, f"Dataset '{req.dataset}' desconhecido")
-    orgaos = json.dumps(req.orgaos, ensure_ascii=False) if req.orgaos else None
-    for slug in slugs:
+    slugs = [slug for slug, _ in plano]
+    for slug, orgs in plano:
         s.add(ColetaFila(
             dataset=slug, ano_ini=req.ano_ini, mes_ini=req.mes_ini,
-            ano_fim=req.ano_fim, mes_fim=req.mes_fim, orgaos_json=orgaos, force=req.force,
+            ano_fim=req.ano_fim, mes_fim=req.mes_fim,
+            orgaos_json=json.dumps(orgs, ensure_ascii=False) if orgs else None, force=req.force,
         ))
     s.commit()
     try:

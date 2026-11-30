@@ -370,3 +370,55 @@ def recorte_label(recorte: dict) -> str:
             f"_a_{recorte['ano_fim']}-{recorte['mes_fim']:02d}"
         )
     return "snapshot"
+
+
+# ---------------- "todos os datasets" com os orgaos dos outros poderes ----------------
+# Datasets de portais proprios (TJPA, DPE, ALEPA, TCM, MPPA, SIGPLAN) tem a lista de
+# orgaos/unidades fixa no proprio modulo. Em "todos os datasets" eles entram junto com
+# os do Executivo, e a selecao de orgaos vai para o dataset certo: marcar so ALEPA nao
+# poe os datasets do Executivo na fila (e vice-versa).
+PREFIXOS_PROPRIOS = ("tjpa_", "dpepa_", "alepa_", "tcm_", "mppa_", "sigplan_")
+
+
+def orgaos_proprios(slug: str) -> Optional[list[dict]]:
+    """Orgaos fixos de um dataset de portal proprio; None para os do Executivo."""
+    if not slug.startswith(PREFIXOS_PROPRIOS):
+        return None
+    spec = DATASETS[slug]
+    return spec.list_orgaos(0, 0)
+
+
+def orgaos_extras() -> list[dict]:
+    """Uniao (sem repeticao) dos orgaos dos portais proprios, para o painel."""
+    vistos, out = set(), []
+    for slug in DATASETS:
+        for o in orgaos_proprios(slug) or []:
+            chave = orgao_slug(o["sigla"])
+            if chave not in vistos:
+                vistos.add(chave)
+                out.append({"sigla": o["sigla"], "orgao": o["orgao"]})
+    return out
+
+
+def plano_todos(orgaos: Optional[list[str]]) -> list[tuple[str, Optional[list[str]]]]:
+    """(dataset, orgaos) de 'todos os datasets'. orgaos None = todos os orgaos."""
+    proprios = {s: {orgao_slug(o["sigla"]) for o in orgaos_proprios(s)}
+                for s in DATASETS if orgaos_proprios(s) is not None}
+    todas_proprias = set().union(*proprios.values()) if proprios else set()
+    plano = []
+    for slug, spec in DATASETS.items():
+        if slug in proprios:
+            if orgaos is None:
+                plano.append((slug, None))
+            else:
+                sel = [o for o in orgaos if orgao_slug(o) in proprios[slug]]
+                if sel:
+                    plano.append((slug, sel))
+        elif spec.incluir_em_todos:
+            if orgaos is None:
+                plano.append((slug, None))
+            else:
+                sel = [o for o in orgaos if orgao_slug(o) not in todas_proprias]
+                if sel:
+                    plano.append((slug, sel))
+    return plano
