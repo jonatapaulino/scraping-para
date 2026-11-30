@@ -1015,6 +1015,7 @@ _DATASET_PT = {
     "tcm_empenhos": "Notas de empenho do TCM-PA",
     "tcm_despesas": "Despesas por empenho do TCM-PA", "tcm_diarias": "Diárias do TCM-PA",
     "tcm_pagamentos": "Pagamentos do TCM-PA (ordem cronológica)",
+    "tcm_receitas": "Receitas do TCM-PA",
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",

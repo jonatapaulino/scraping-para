@@ -122,6 +122,8 @@ DATASETS: dict[str, DatasetSpec] = {
                                tcm.diarias_iter, incluir_em_todos=False),
     "tcm_pagamentos": DatasetSpec("tcm_pagamentos", "snapshot", lambda: [], tcm.tcm_orgaos,
                                   tcm.pagamentos_iter, incluir_em_todos=False),
+    "tcm_receitas": DatasetSpec("tcm_receitas", "ano", tcm.receitas_periods, tcm.tcm_orgaos,
+                                tcm.receitas_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),

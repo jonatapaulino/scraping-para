@@ -12,7 +12,7 @@ Fluxo da exportacao (o mesmo do botao "CSV" do navegador):
 O estado fica na sessao PHP (cookie), entao tudo usa o mesmo client.
 
 Datasets: tcm_folha (mes), tcm_empenhos (snapshot), tcm_despesas (ano),
-tcm_diarias (snapshot), tcm_pagamentos (snapshot)."""
+tcm_diarias (snapshot), tcm_pagamentos (snapshot), tcm_receitas (ano)."""
 
 import html
 import logging
@@ -315,3 +315,22 @@ def pagamentos_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
     if _meu(siglas):
         yield from _snapshot_pesquisa("PORTAL_DESP_PAG_ORDEM_CRONOL_GRID",
                                       ("pagamentos", "anulacao", "total"), "pagamentos")
+
+
+# ---------------------------------------------------------- receitas (ano)
+# PORTAL_DASH_REC_ABA: receita por mes, descricao, fonte e UG (inclui o repasse
+# do duodecimo, multas, rendimentos e o fundo de modernizacao), desde 2020.
+_VALORES_REC = ("orcamento_inicial_previsto_r", "orcamento_atualizado_r", "realizado_r", "a_realizar_r")
+
+
+def receitas_periods() -> list[dict]:
+    return [{"ano": a, "mes": None} for a in range(2020, datetime.now().year + 1)]
+
+
+def receitas_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if not _meu(siglas):
+        return
+    with http_client.new_client(timeout=600) as c:
+        texto = pesquisa_csv(c, "PORTAL_DASH_REC_ABA", {"ano": recorte["ano"]})
+    for r in _registros(texto):
+        yield _normaliza(r, _VALORES_REC)
