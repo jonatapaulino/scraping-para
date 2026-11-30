@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import alepa, datasets, despesas, dpepa, folha, tjpa
+from app import alepa, datasets, despesas, dpepa, folha, tcm, tjpa
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,8 @@ DATASETS: dict[str, DatasetSpec] = {
                                          alepa.ITERS["alepa_terceirizados"], incluir_em_todos=False),
     "alepa_obras": DatasetSpec("alepa_obras", "snapshot", lambda: [], alepa.alepa_orgaos,
                                  alepa.ITERS["alepa_obras"], incluir_em_todos=False),
+    "tcm_folha": DatasetSpec("tcm_folha", "mes", tcm.folha_periods, tcm.tcm_orgaos,
+                             tcm.folha_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),

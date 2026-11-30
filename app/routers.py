@@ -1011,6 +1011,7 @@ _DATASET_PT = {
     "alepa_licitacoes": "Licitações da ALEPA",
     "alepa_terceirizados": "Terceirizados da ALEPA",
     "alepa_obras": "Obras da ALEPA",
+    "tcm_folha": "Folha do TCM-PA (Tribunal de Contas dos Municípios)",
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
