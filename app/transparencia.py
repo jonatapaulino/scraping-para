@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import datasets, despesas, folha, tjpa
+from app import datasets, despesas, dpepa, folha, tjpa
 
 
 @dataclass(frozen=True)
@@ -84,6 +84,18 @@ DATASETS: dict[str, DatasetSpec] = {
                               tjpa.tjpa_folha_iter, incluir_em_todos=False),
     "tjpa_licitacoes": DatasetSpec("tjpa_licitacoes", "ano", tjpa.tjpa_lic_periods, tjpa.tjpa_orgaos,
                                    tjpa.tjpa_lic_iter, incluir_em_todos=False),
+    "dpepa_folha": DatasetSpec("dpepa_folha", "mes", dpepa.folha_periods, dpepa.dpepa_orgaos,
+                               dpepa.folha_iter, incluir_em_todos=False),
+    "dpepa_despesas": DatasetSpec("dpepa_despesas", "mes", dpepa.despesas_periods, dpepa.dpepa_orgaos,
+                                  dpepa.despesas_iter, incluir_em_todos=False),
+    "dpepa_receitas": DatasetSpec("dpepa_receitas", "ano", dpepa.receitas_periods, dpepa.dpepa_orgaos,
+                                  dpepa.receitas_iter, incluir_em_todos=False),
+    "dpepa_licitacoes": DatasetSpec("dpepa_licitacoes", "snapshot", lambda: [], dpepa.dpepa_orgaos,
+                                    dpepa.licitacoes_iter, incluir_em_todos=False),
+    "dpepa_convenios": DatasetSpec("dpepa_convenios", "snapshot", lambda: [], dpepa.dpepa_orgaos,
+                                   dpepa.convenios_iter, incluir_em_todos=False),
+    "dpepa_contratos": DatasetSpec("dpepa_contratos", "snapshot", lambda: [], dpepa.dpepa_orgaos,
+                                   dpepa.contratos_iter, incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),

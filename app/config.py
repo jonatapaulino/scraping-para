@@ -123,6 +123,7 @@ DESPESAS_API_BASE = os.getenv(
 )
 # APIs tematicas adicionais (hosts raiz)
 # Tribunal de Justica do Para (folha) — coleta lenta (~6 s/pagina): paginas em paralelo
+DPEPA_API_BASE = os.getenv("DPEPA_API_BASE", "https://services.defensoria.pa.def.br/api-transparencia/v2")
 TJPA_BASE = os.getenv("TJPA_BASE", "https://apps.tjpa.jus.br")
 TJPA_PORTAL_BASE = os.getenv("TJPA_PORTAL_BASE", "https://www.tjpa.jus.br")
 TJPA_CONCURRENCY = _int("TJPA_CONCURRENCY", 3)

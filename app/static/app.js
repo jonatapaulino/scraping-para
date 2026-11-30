@@ -715,7 +715,7 @@ async function loadFolhaOpcoes() {
       restauraPeriodo($("folha-de"), periodoEscolhido.de, "primeiro");
       restauraPeriodo($("folha-ate"), periodoEscolhido.ate, "ultimo");
     }
-    const ehUG = ds.endsWith("_ug") || ds.startsWith("tjpa_"); // lista propria de unidades gestoras (sem a base de órgãos)
+    const ehUG = ds.endsWith("_ug") || ds.startsWith("tjpa_") || ds.startsWith("dpepa_"); // lista propria de unidades gestoras (sem a base de órgãos)
     let base = ehUG ? [] : o.orgaos;
     if (!ehUG && ds !== "*" && ds !== "despesas") {
       try {
