@@ -15,9 +15,11 @@ ViewModel.Columns diz a ordem, o titulo e o DataId de cada coluna.
 Faltam: diarias dos servidores (dashboard54, depende de parametro) e receitas
 (dashboard51, depende de filtro de ano)."""
 
+import html
 import logging
 import re
 import time
+from datetime import datetime
 from typing import Iterator, Optional
 
 from app import config, http_client
@@ -139,3 +141,114 @@ def _iter(slug: str):
 
 
 ITERS = {slug: _iter(slug) for slug in PAINEIS}
+
+
+# ------------------------------------------------------------ folha (SIGEP)
+# A pagina "Remuneracao de Pessoal" e um iframe do SIGEP:
+#   POST frame_servidores.php (anoref=AA, mes=MM, b_nome='%') -> lista paginada
+#   (20 por pagina; links "&pg=N" com os filtros ja codificados);
+#   cada nome abre detalhecc.php (rendimentos, descontos, liquido).
+# Sao ~3.400 servidores por mes: os detalhes saem em paralelo (ALEPA_SIGEP_CONCURRENCY).
+# Tempo por mes: de ~45 s a ~7 min, conforme o SIGEP esteja rapido ou lento.
+SIGEP = config.ALEPA_SIGEP_BASE.rstrip("/")
+_RE_TR = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
+_RE_TD = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
+_RE_DET = re.compile(r'href="(detalhecc\.php[^"]+)"')
+_RE_PG = re.compile(r"href='(/transp/frame_servidores\.php\?[^']*&pg=)\d+'")
+_RE_CAB = re.compile(r"<b>\s*([^<:]+):\s*</b>([^<]*)")
+_RE_CEL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
+
+
+def folha_periods() -> list[dict]:
+    hoje = datetime.now()
+    return [{"ano": a, "mes": m} for a in range(2023, hoje.year + 1)  # o SIGEP oferece 2023+
+            for m in range(1, 14) if (a, min(m, 12)) <= (hoje.year, hoje.month)]
+
+
+def _texto(h: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip().strip('"').strip()
+
+
+def _lista(client, ano: int, mes: int) -> list[dict]:
+    """Todas as linhas (matricula, nome, cargo, lotacao, link do detalhe)."""
+    url = f"{SIGEP}/transp/frame_servidores.php"
+    pagina = client.post(url, data={"anoref": f"{ano % 100:02d}", "mes": f"{mes:02d}", "b_nome": "%"}).text
+    base = _RE_PG.search(pagina)
+    paginas = sorted({int(x) for x in re.findall(r"&pg=(\d+)'", pagina)}) if base else []
+    out = []
+
+    def _le(h):
+        for tr in _RE_TR.findall(h):
+            tds = _RE_TD.findall(tr)
+            det = _RE_DET.search(tr)
+            if len(tds) >= 4 and det:
+                out.append({"matricula": _texto(tds[0]), "nome": _texto(tds[1]),
+                            "cargo": _texto(tds[2]), "lotacao": _texto(tds[3]),
+                            "_det": html.unescape(det.group(1))})
+
+    _le(pagina)
+    for pg in paginas:
+        if pg == 0:
+            continue
+        _le(client.get(f"{SIGEP}{html.unescape(base.group(1))}{pg}").text)
+    vistos, unicos = set(), []
+    for r in out:  # a ultima pagina pode repetir a primeira
+        if r["_det"] not in vistos:
+            vistos.add(r["_det"])
+            unicos.append(r)
+    return unicos
+
+
+def _detalhe(client, link: str) -> dict:
+    """Cabecalho '<b>ROTULO: </b> valor <br>' + tabela de pares rotulo/valor."""
+    for tentativa in range(3):
+        try:
+            h = client.get(f"{SIGEP}/transp/{link}").text
+            break
+        except Exception:
+            if tentativa == 2:
+                raise
+            time.sleep(2 * (tentativa + 1))
+    campos = {}
+    for rotulo, valor in _RE_CAB.findall(h):
+        campos[_slug(rotulo)] = _texto(valor)
+    for tr in _RE_TR.findall(h):
+        celulas = [x for x in (_texto(c) for c in _RE_CEL.findall(tr)) if x]
+        if len(celulas) == 2 and celulas[1].startswith("R$"):
+            campos.setdefault(_slug(celulas[0]), _brl(celulas[1]))
+    return campos
+
+
+def _brl(v: str):
+    s = v.replace("R$", "").strip().replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return v.strip()
+
+
+def _slug(s: str) -> str:
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
+
+
+def folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    if siglas and ALEPA_SIGLA not in {str(s).upper() for s in siglas}:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    ano, mes = recorte["ano"], recorte["mes"]
+    with http_client.new_client(timeout=120) as c:
+        lista = _lista(c, ano, mes)
+        with ThreadPoolExecutor(max_workers=max(1, config.ALEPA_SIGEP_CONCURRENCY)) as ex:
+            detalhes = ex.map(lambda r: _detalhe(c, r["_det"]), lista)
+            for base, det in zip(lista, detalhes):
+                linha = {"ug_sigla": ALEPA_SIGLA, "ano": ano, "mes": mes,
+                         **{k: v for k, v in base.items() if k != "_det"}}
+                for k, v in det.items():
+                    if not linha.get(k):  # a lista as vezes vem sem cargo
+                        linha[k] = v
+                yield linha
+    log.info("ALEPA folha %d/%02d: %d servidores", ano, mes, len(lista))

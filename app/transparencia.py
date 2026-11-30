@@ -96,6 +96,8 @@ DATASETS: dict[str, DatasetSpec] = {
                                    dpepa.convenios_iter, incluir_em_todos=False),
     "dpepa_contratos": DatasetSpec("dpepa_contratos", "snapshot", lambda: [], dpepa.dpepa_orgaos,
                                    dpepa.contratos_iter, incluir_em_todos=False),
+    "alepa_folha": DatasetSpec("alepa_folha", "mes", alepa.folha_periods, alepa.alepa_orgaos,
+                               alepa.folha_iter, incluir_em_todos=False),
     "alepa_despesas": DatasetSpec("alepa_despesas", "snapshot", lambda: [], alepa.alepa_orgaos,
                                     alepa.ITERS["alepa_despesas"], incluir_em_todos=False),
     "alepa_pagamentos": DatasetSpec("alepa_pagamentos", "snapshot", lambda: [], alepa.alepa_orgaos,
