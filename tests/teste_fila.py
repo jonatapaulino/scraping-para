@@ -50,6 +50,18 @@ misto = dict(transparencia.plano_todos(["SESPA", "FRJ"]))
 check(misto.get("folha") == ["SESPA"] and misto.get("tjpa_empenhos") == ["FRJ"],
       "selecao mista: Executivo recebe so SESPA, TJPA recebe so FRJ")
 
+fundo = dict(transparencia.plano_todos(["FINANPREV"]))
+check(set(fundo) == {"empenhos_ug", "despesas_ug"} and fundo["empenhos_ug"] == ["FINANPREV"],
+      "marcar um fundo em 'todos' manda para empenhos e despesas por unidade gestora")
+cge = dict(transparencia.plano_todos(["CGE (unid. gestora)", "SESPA"]))
+check(cge.get("empenhos_ug") == ["CGE"] and cge.get("folha") == ["SESPA"],
+      "CGE/Casa Militar: rotulo exibido vira a UG real e o Executivo nao e afetado")
+todos_ug = dict(transparencia.plano_todos(None))
+check(len(todos_ug.get("empenhos_ug", [])) == 17 and len(todos_ug.get("despesas_ug", [])) == 17,
+      "'todos os orgaos' inclui os 17 fundos nos datasets por UG")
+check({"FINANPREV", "FEBOM", "CGE (unid. gestora)"} <= {o["sigla"] for o in transparencia.orgaos_extras()},
+      "os fundos aparecem na lista de orgaos do painel")
+
 tasks.avancar_fila()
 f = fila()
 check([x[1] for x in f].count("RODANDO") == 1 and f[0][1] == "RODANDO", "1a chamada: so o 1o item roda")

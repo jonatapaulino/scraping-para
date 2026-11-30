@@ -380,6 +380,39 @@ def recorte_label(recorte: dict) -> str:
 PREFIXOS_PROPRIOS = ("tjpa_", "dpepa_", "alepa_", "tcm_", "mppa_", "sigplan_")
 
 
+# Fundos e encargos da LOA que o portal publica como UNIDADES GESTORAS (UG) dentro de
+# um orgao maior. Aparecem na lista de orgaos de "todos os datasets" e vao para os
+# datasets por UG (empenhos_ug, despesas_ug) — SEM sair dos datasets do Executivo:
+# CGE e Casa Militar tambem sao orgaos la (folha etc.), por isso o rotulo exibido
+# difere do rotulo real da UG ('ug'). sigla = o que o painel mostra e envia.
+DATASETS_UG = ("empenhos_ug", "despesas_ug")
+FUNDOS_UG = [
+    {"sigla": "FINANPREV", "ug": "FINANPREV", "orgao": "Fundo Financeiro de Previdência (IGEPPS)"},
+    {"sigla": "FUNPREV", "ug": "FUNPREV", "orgao": "Fundo Previdenciário (IGEPPS)"},
+    {"sigla": "SPSM/PA", "ug": "SPSM/PA", "orgao": "Sistema de Proteção Social dos Militares (IGEPPS)"},
+    {"sigla": "Enc. SEFA", "ug": "Enc. SEFA", "orgao": "Encargos Gerais sob a supervisão da SEFA"},
+    {"sigla": "Enc. SEPLAD-AD", "ug": "Enc. SEPLAD-AD", "orgao": "Encargos Gerais sob a supervisão da SEPLAD — Administração"},
+    {"sigla": "Enc. PGE", "ug": "Enc. PGE", "orgao": "Encargos Gerais sob a supervisão da PGE"},
+    {"sigla": "Enc. CBM", "ug": "Enc. CBM", "orgao": "Encargos Gerais sob a supervisão do Corpo de Bombeiros"},
+    {"sigla": "SEMAS-FEMA", "ug": "SEMAS-FEMA", "orgao": "Fundo Estadual de Meio Ambiente (SEMAS)"},
+    {"sigla": "FESPDS", "ug": "FESPDS", "orgao": "Fundo Estadual de Segurança Pública e Defesa Social (SEGUP)"},
+    {"sigla": "FCA", "ug": "FCA", "orgao": "Fundo de Compensação Ambiental (IDEFLOR-BIO)"},
+    {"sigla": "SIT/RMB", "ug": "SIT/RMB", "orgao": "Fundo Estratégico do Sistema Integrado de Transporte da RMB (SEINFRA)"},
+    {"sigla": "FEBOM", "ug": "FEBOM", "orgao": "Fundo Especial de Bombeiros (CBM)"},
+    {"sigla": "FET/PA", "ug": "FET/PA", "orgao": "Fundo Estadual do Trabalho (SEASTER)"},
+    {"sigla": "FEDDD", "ug": "FEDDD", "orgao": "Fundo Estadual de Defesa dos Direitos Difusos (SEJU)"},
+    {"sigla": "FUNTRAD", "ug": "FUNTRAD", "orgao": "Fundo de Promoção do Trabalho Digno e Erradicação do Trabalho Escravo (SEIRDH)"},
+    {"sigla": "Casa Militar (unid. gestora)", "ug": "Casa Militar", "orgao": "Casa Militar — empenhos e despesas pela unidade gestora"},
+    {"sigla": "CGE (unid. gestora)", "ug": "CGE", "orgao": "Controladoria-Geral do Estado — empenhos e despesas pela unidade gestora"},
+]
+
+
+def _fundos_por_slug() -> dict:
+    """slug do rotulo exibido -> rotulo real da UG."""
+    return {orgao_slug(f["sigla"]): f["ug"] for f in FUNDOS_UG}
+
+
+
 def orgaos_proprios(slug: str) -> Optional[list[dict]]:
     """Orgaos fixos de um dataset de portal proprio; None para os do Executivo."""
     if not slug.startswith(PREFIXOS_PROPRIOS):
@@ -397,6 +430,11 @@ def orgaos_extras() -> list[dict]:
             if chave not in vistos:
                 vistos.add(chave)
                 out.append({"sigla": o["sigla"], "orgao": o["orgao"]})
+    for fu in FUNDOS_UG:
+        chave = orgao_slug(fu["sigla"])
+        if chave not in vistos:
+            vistos.add(chave)
+            out.append({"sigla": fu["sigla"], "orgao": fu["orgao"]})
     return out
 
 
@@ -405,6 +443,7 @@ def plano_todos(orgaos: Optional[list[str]]) -> list[tuple[str, Optional[list[st
     proprios = {s: {orgao_slug(o["sigla"]) for o in orgaos_proprios(s)}
                 for s in DATASETS if orgaos_proprios(s) is not None}
     todas_proprias = set().union(*proprios.values()) if proprios else set()
+    fundos = _fundos_por_slug()  # fundos/encargos: so existem nos datasets por UG
     plano = []
     for slug, spec in DATASETS.items():
         if slug in proprios:
@@ -418,7 +457,14 @@ def plano_todos(orgaos: Optional[list[str]]) -> list[tuple[str, Optional[list[st
             if orgaos is None:
                 plano.append((slug, None))
             else:
-                sel = [o for o in orgaos if orgao_slug(o) not in todas_proprias]
+                sel = [o for o in orgaos if orgao_slug(o) not in todas_proprias and orgao_slug(o) not in fundos]
                 if sel:
                     plano.append((slug, sel))
+    # fundos/encargos (UG): aditivo — nao tira nada dos datasets do Executivo
+    sel_ug = (
+        [f["ug"] for f in FUNDOS_UG] if orgaos is None
+        else [fundos[orgao_slug(o)] for o in orgaos if orgao_slug(o) in fundos]
+    )
+    if sel_ug:
+        plano += [(slug, sel_ug) for slug in DATASETS_UG]
     return plano
