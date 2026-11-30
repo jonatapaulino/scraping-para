@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import datasets, despesas, dpepa, folha, tjpa
+from app import alepa, datasets, despesas, dpepa, folha, tjpa
 
 
 @dataclass(frozen=True)
@@ -96,6 +96,22 @@ DATASETS: dict[str, DatasetSpec] = {
                                    dpepa.convenios_iter, incluir_em_todos=False),
     "dpepa_contratos": DatasetSpec("dpepa_contratos", "snapshot", lambda: [], dpepa.dpepa_orgaos,
                                    dpepa.contratos_iter, incluir_em_todos=False),
+    "alepa_despesas": DatasetSpec("alepa_despesas", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                    alepa.ITERS["alepa_despesas"], incluir_em_todos=False),
+    "alepa_pagamentos": DatasetSpec("alepa_pagamentos", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                      alepa.ITERS["alepa_pagamentos"], incluir_em_todos=False),
+    "alepa_verba_indenizatoria": DatasetSpec("alepa_verba_indenizatoria", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                               alepa.ITERS["alepa_verba_indenizatoria"], incluir_em_todos=False),
+    "alepa_diarias_deputados": DatasetSpec("alepa_diarias_deputados", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                             alepa.ITERS["alepa_diarias_deputados"], incluir_em_todos=False),
+    "alepa_contratos": DatasetSpec("alepa_contratos", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                     alepa.ITERS["alepa_contratos"], incluir_em_todos=False),
+    "alepa_licitacoes": DatasetSpec("alepa_licitacoes", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                      alepa.ITERS["alepa_licitacoes"], incluir_em_todos=False),
+    "alepa_terceirizados": DatasetSpec("alepa_terceirizados", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                         alepa.ITERS["alepa_terceirizados"], incluir_em_todos=False),
+    "alepa_obras": DatasetSpec("alepa_obras", "snapshot", lambda: [], alepa.alepa_orgaos,
+                                 alepa.ITERS["alepa_obras"], incluir_em_todos=False),
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),
