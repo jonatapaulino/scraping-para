@@ -1080,3 +1080,51 @@ $("drive-desconectar").addEventListener("click", async () => {
   try { await api("/drive/desconectar", { method: "POST" }); toast("Conta desconectada"); loadDrive(true); }
   catch (err) { toast(err.message, true); }
 });
+
+// ---------- Relatório de coletas (o que foi baixado e o que não foi) ----------
+
+const escHtml = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function relQuery(extra = {}) {
+  const q = new URLSearchParams();
+  const v = { dataset: $("rel-dataset").value, orgao: $("rel-orgao").value.trim(), ano: $("rel-ano").value, situacao: $("rel-sit").value, ...extra };
+  Object.entries(v).forEach(([k, val]) => val && q.set(k, val));
+  return q.toString();
+}
+
+let relPrimeira = true;
+async function loadRelatorio() {
+  try {
+    const r = await api("/relatorio/cobertura?" + relQuery());
+    if (relPrimeira) {
+      $("rel-dataset").innerHTML = '<option value="">Todos os dados</option>' + r.filtros.datasets.map((d) => `<option value="${escHtml(d.slug)}">${escHtml(d.nome)}</option>`).join("");
+      $("rel-ano").innerHTML = '<option value="">Todos os anos</option>' + r.filtros.anos.map((a) => `<option>${a}</option>`).join("");
+      relPrimeira = false;
+    }
+    const x = r.resumo;
+    $("rel-resumo").innerHTML =
+      `<b>${x.linhas}</b> linha(s) · <b>${x.com_dados}</b> com dados · <b>${x.sem_dados}</b> sem dados na fonte · ` +
+      `<b style="color:${x.falharam ? "var(--red)" : "inherit"}">${x.falharam}</b> falharam · <b>${x.pendentes}</b> pendentes · ` +
+      `<b>${x.com_lacunas}</b> com meses faltando · ${fmtBytes(x.bytes)}`;
+    const linhas = r.linhas.slice(0, 600);
+    $("rel-tbody").innerHTML = linhas.length
+      ? linhas.map((l) => {
+          const falha = l.falharam ? `<span style="color:var(--red)" title="${escHtml(l.periodos_com_falha.join(", "))}">${l.falharam}</span>` : "0";
+          const falt = l.lacunas_n ? `<span style="color:var(--yellow)" title="${escHtml(l.lacunas.join(", "))}">${l.lacunas_n}</span>` : "0";
+          return `<tr><td>${escHtml(l.nome)}</td><td class="nowrap"><b>${escHtml(l.orgao)}</b></td>` +
+            `<td class="nowrap mono">${escHtml(l.de)}${l.ate && l.ate !== l.de ? " a " + escHtml(l.ate) : ""}</td>` +
+            `<td>${l.com_dados}</td><td>${l.sem_dados}</td><td>${falha}</td><td>${l.pendentes}</td><td>${falt}</td>` +
+            `<td class="nowrap">${fmtBytes(l.bytes)}</td><td class="mono">${fmtDate(l.atualizado)}</td></tr>`;
+        }).join("") + (r.linhas.length > 600 ? `<tr><td colspan="10" class="empty">mostrando 600 de ${r.linhas.length} — use os filtros ou baixe o CSV</td></tr>` : "")
+      : '<tr><td colspan="10" class="empty">nada com esses filtros</td></tr>';
+    ["csv", "xlsx", "pdf"].forEach((f) => { $("rel-" + f).href = API + "/relatorio/cobertura?" + relQuery({ formato: f }); });
+  } catch (err) {
+    $("rel-tbody").innerHTML = `<tr><td colspan="10" class="empty">não consegui carregar o relatório: ${escHtml(err.message)}</td></tr>`;
+  }
+}
+
+let relTimer = null;
+["rel-dataset", "rel-ano", "rel-sit"].forEach((id) => $(id).addEventListener("change", loadRelatorio));
+$("rel-orgao").addEventListener("input", () => { clearTimeout(relTimer); relTimer = setTimeout(loadRelatorio, 400); });
+$("rel-atualizar").addEventListener("click", loadRelatorio);
+loadRelatorio();
