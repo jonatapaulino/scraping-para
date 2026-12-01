@@ -155,12 +155,44 @@ async function verificaVersao(atual) {
   } catch (e) { /* sem internet no servidor: segue sem o aviso */ }
 }
 
+// ---------- Paginacao generica das listas longas ----------
+const _pag = {};
+// devolve so a fatia da pagina atual e desenha "anterior / proximo" logo depois do elemento `ancora`
+function fatia(chave, itens, porPag, ancora, redesenha) {
+  const st = _pag[chave] || (_pag[chave] = { p: 0 });
+  const n = Math.max(1, Math.ceil(itens.length / porPag));
+  st.p = Math.min(Math.max(st.p, 0), n - 1);
+  let el = document.getElementById("pag-" + chave);
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "pag-" + chave;
+    el.className = "pagination";
+    ancora.insertAdjacentElement("afterend", el);
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-d]");
+      if (b && !b.disabled) { st.p += Number(b.dataset.d); el._redesenha(); }
+    });
+  }
+  el._redesenha = redesenha;
+  el.hidden = itens.length <= porPag;
+  el.innerHTML = `<button class="mini" data-d="-1" ${st.p === 0 ? "disabled" : ""}>‹ anterior</button>` +
+    `<span>${st.p * porPag + 1}–${Math.min(itens.length, (st.p + 1) * porPag)} de ${itens.length}</span>` +
+    `<button class="mini" data-d="1" ${st.p >= n - 1 ? "disabled" : ""}>próximo ›</button>`;
+  return itens.slice(st.p * porPag, (st.p + 1) * porPag);
+}
+
 // ---------- Falhas: ver o motivo, tentar de novo, descartar ----------
 const postJson = (path, body) =>
   api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 
+let falhasDados = null;
 async function loadFalhas() {
-  const f = await api("/falhas");
+  falhasDados = await api("/falhas");
+  desenhaFalhas();
+}
+
+function desenhaFalhas() {
+  const f = falhasDados;
   $("falhas-resumo").textContent = !f.total
     ? "Nenhuma falha. ✅"
     : `${num(f.total)} falha(s): ${num(f.refaziveis)} podem dar certo tentando de novo · ${num(f.permanentes)} são link quebrado ou não-PDF (não adianta tentar).`;
@@ -172,7 +204,7 @@ async function loadFalhas() {
       `<button class="mini" data-acao="paginas-descartar">descartar</button></td></tr>`
     : "";
   $("falhas-descartar-perm").disabled = !f.permanentes;
-  $("falhas-tbody").innerHTML = f.grupos.length ? f.grupos.map((g) => {
+  $("falhas-tbody").innerHTML = f.grupos.length ? fatia("falhas", f.grupos, 10, $("falhas-tbody").closest("table"), desenhaFalhas).map((g) => {
     const ex = g.exemplos[0];
     const dados = `data-fonte="${esc(g.fonte)}" data-motivo="${esc(g.motivo)}" data-perm="${g.permanente}"`;
     return `<tr><td class="nowrap"><b>${esc(g.fonte_nome)}</b></td>` +
@@ -240,6 +272,10 @@ function rotuloProfundidade(n) {
 
 async function loadSecretarias() {
   secretariasCache = await api("/secretarias");
+  desenhaSecretarias();
+}
+
+function desenhaSecretarias() {
   $("secretaria-checks").innerHTML = secretariasCache.length
     ? secretariasCache
         .map(
@@ -251,7 +287,7 @@ async function loadSecretarias() {
         .join("")
     : '<span class="empty">nenhuma cadastrada</span>';
   $("secs-tbody").innerHTML = secretariasCache.length
-    ? secretariasCache
+    ? fatia("secs", secretariasCache, 12, $("secs-tbody").closest("table"), desenhaSecretarias)
         .map(
           (s) =>
             `<tr class="${s.is_ativa ? "" : "inativa"}"><td class="nowrap"><b>${esc(s.sigla)}</b></td>` +
@@ -540,10 +576,16 @@ $("col-form").addEventListener("submit", async (e) => {
 
 // ---------- Jobs ----------
 
+let jobsDados = [];
 async function loadJobs() {
-  const jobs = await api("/jobs?limit=15");
+  jobsDados = await api("/jobs?limit=60");
+  desenhaJobs();
+}
+
+function desenhaJobs() {
+  const jobs = jobsDados;
   $("jobs-tbody").innerHTML = jobs.length
-    ? jobs
+    ? fatia("jobs", jobs, 10, $("jobs-tbody").closest("table"), desenhaJobs)
         .map(
           (j) =>
             `<tr><td class="mono" title="${j.job_id}">${j.job_id.slice(0, 8)}…</td>` +
@@ -961,6 +1003,7 @@ function dispensarTarefa(id) {
   } catch (e) {}
 }
 
+let progRedesenha = () => {};
 async function loadProgressoTarefas() {
   try {
     const p = await api("/progresso/tarefas");
@@ -976,7 +1019,8 @@ async function loadProgressoTarefas() {
       $("prog-geral-bar").style.width = pg + "%";
       $("prog-geral-pct").textContent = pg + "%";
     }
-    $("prog-tarefas-lista").innerHTML = tarefas
+    progRedesenha = () => {
+    $("prog-tarefas-lista").innerHTML = fatia("prog", tarefas, 10, $("prog-tarefas-lista"), progRedesenha)
       .map((t) => {
         const feito = t.situacao === "COMPLETED";
         const falhou = t.situacao === "FAILED";
@@ -996,6 +1040,8 @@ async function loadProgressoTarefas() {
           `${pct == null ? "" : barra(Number(pct) || 0, feito)}<div class="hint">${esc(texto)}</div></div>`;
       })
       .join("");
+    };
+    progRedesenha();
   } catch (err) {
     $("prog-tarefas").hidden = true;
   }
@@ -1118,6 +1164,8 @@ const relData = (iso) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—";
 
 let relPrimeira = true;
+let relUltimaQ = "";
+let relRedesenha = () => {};
 async function loadRelatorio() {
   try {
     const r = await api("/relatorio/cobertura?" + relQuery());
@@ -1131,17 +1179,22 @@ async function loadRelatorio() {
       `<b>${x.linhas}</b> linha(s) · <b>${x.com_dados}</b> com dados · <b>${x.sem_dados}</b> sem dados na fonte · ` +
       `<b style="color:${x.falharam ? "var(--red)" : "inherit"}">${x.falharam}</b> falharam · <b>${x.pendentes}</b> pendentes · ` +
       `<b>${x.com_lacunas}</b> com meses faltando · ${fmtBytes(x.bytes)}`;
-    const linhas = r.linhas.slice(0, 600);
+    const linhas = r.linhas;
+    const qAtual = relQuery();
+    if (qAtual !== relUltimaQ) { if (_pag.rel) _pag.rel.p = 0; relUltimaQ = qAtual; }
+    relRedesenha = () => {
     $("rel-tbody").innerHTML = linhas.length
-      ? linhas.map((l) => {
+      ? fatia("rel", linhas, 15, $("rel-tbody").closest("table").parentElement, relRedesenha).map((l) => {
           const falha = l.falharam ? `<span style="color:var(--red)" title="${escHtml(l.periodos_com_falha.join(", "))}">${l.falharam}</span>` : "0";
           const falt = l.lacunas_n ? `<span style="color:var(--yellow)" title="${escHtml(l.lacunas.join(", "))}">${l.lacunas_n}</span>` : "0";
           return `<tr><td>${escHtml(l.nome)}</td><td class="nowrap"><b>${escHtml(l.orgao)}</b></td>` +
             `<td class="nowrap mono">${escHtml(l.de)}${l.ate && l.ate !== l.de ? " a " + escHtml(l.ate) : ""}</td>` +
             `<td>${l.com_dados}</td><td>${l.sem_dados}</td><td>${falha}</td><td>${l.pendentes}</td><td>${falt}</td>` +
             `<td class="nowrap">${fmtBytes(l.bytes)}</td><td class="nowrap mono">${relData(l.atualizado)}</td></tr>`;
-        }).join("") + (r.linhas.length > 600 ? `<tr><td colspan="10" class="empty">mostrando 600 de ${r.linhas.length} — use os filtros ou baixe o CSV</td></tr>` : "")
+        }).join("")
       : '<tr><td colspan="10" class="empty">nada com esses filtros</td></tr>';
+    };
+    relRedesenha();
     ["csv", "xlsx", "pdf"].forEach((f) => { $("rel-" + f).href = API + "/relatorio/cobertura?" + relQuery({ formato: f }); });
   } catch (err) {
     $("rel-tbody").innerHTML = `<tr><td colspan="10" class="empty">não consegui carregar o relatório: ${escHtml(err.message)}</td></tr>`;
