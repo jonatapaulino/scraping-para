@@ -114,10 +114,15 @@ def tjpa_folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
             registros = list(primeira)
             if paginas > 1:
                 with ThreadPoolExecutor(max_workers=max(1, config.TJPA_CONCURRENCY)) as ex:
-                    for linhas in ex.map(rodar, range(2, paginas + 1)):
-                        if not linhas:
-                            raise RuntimeError("TJPA: pagina de folha veio vazia (tentar de novo)")
-                        registros.extend(linhas)
+                    resto = list(ex.map(rodar, range(2, paginas + 1)))
+                # O link da pagina 1 as vezes cita UMA pagina a mais que a ultima real
+                # (dez/2023: diz 593, a 593 vem vazia e a 592 e a ultima). Vazia so no
+                # FIM e normal; vazia no MEIO e falha de rede/servidor (tentar de novo).
+                ultima = max((i for i, linhas in enumerate(resto) if linhas), default=-1)
+                if any(not linhas for linhas in resto[: ultima + 1]):
+                    raise RuntimeError("TJPA: pagina de folha veio vazia no meio (tentar de novo)")
+                for linhas in resto[: ultima + 1]:
+                    registros.extend(linhas)
             for r in registros:
                 yield {"ano": ano, "mes": mes, "tipo_folha": nome_tipo, **r}
 
