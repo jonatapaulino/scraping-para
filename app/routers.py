@@ -1303,7 +1303,48 @@ def _rel_xlsx(saida: list, resumo: dict, filtros: str) -> bytes:
     return buf.getvalue()
 
 
-def _rel_pdf(saida: list, resumo: dict, filtros: str) -> bytes:
+def _dados_narrativa(s, dataset, orgao, ano) -> dict:
+    """Dados extras do PDF 'o que aconteceu na coleta': janela de tempo, falhas por
+    motivo (com os periodos), sem dados por tipo e historico da fila. Respeita os filtros."""
+    docs = s.execute(
+        select(Documento.url_origem, Documento.status_download, Documento.erro, Documento.downloaded_at)
+        .where(Documento.url_origem.like("transparencia://%"))
+    ).all()
+    primeiro = ultimo = None
+    falhas_por: dict = {}
+    sem_dados_por: dict = {}
+    for url, st, erro, quando in docs:
+        ds = url.split("://", 1)[-1].split("/")[0]
+        chave, org = _parse_unidade(url)
+        per = _periodo(chave)
+        if dataset and ds != dataset:
+            continue
+        if orgao and orgao.lower() not in (org or "(todos)").lower():
+            continue
+        if ano and not (per and per[0] == ano):
+            continue
+        if quando:
+            primeiro = quando if primeiro is None or quando < primeiro else primeiro
+            ultimo = quando if ultimo is None or quando > ultimo else ultimo
+        rotulo_per = _fmt_periodo(per) if per else (chave or "")
+        if st.value == "FAILED":
+            motivo = " ".join((erro or "sem motivo registrado").split())[:150]
+            g = falhas_por.setdefault((ds, motivo), {"n": 0, "orgaos": set(), "pers": set()})
+        elif st.value == "SEM_DADOS":
+            g = sem_dados_por.setdefault(ds, {"n": 0, "orgaos": set(), "pers": set()})
+        else:
+            continue
+        g["n"] += 1
+        g["orgaos"].add(org or "(todos)")
+        g["pers"].add(rotulo_per)
+    fila = s.execute(select(ColetaFila).order_by(ColetaFila.id)).scalars().all()
+    if dataset:
+        fila = [f for f in fila if f.dataset == dataset]
+    return {"primeiro": primeiro, "ultimo": ultimo, "falhas_por": falhas_por,
+            "sem_dados_por": sem_dados_por, "fila": fila}
+
+
+def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None) -> bytes:
     import io
     from xml.sax.saxutils import escape
 
@@ -1313,35 +1354,167 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str) -> bytes:
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    base = ParagraphStyle("b", fontName="Helvetica", fontSize=7.5, leading=9)
+    extra = extra or {"primeiro": None, "ultimo": None, "falhas_por": {}, "sem_dados_por": {}, "fila": []}
+    belem = timezone(timedelta(hours=-3))
+
+    def quando(d):
+        return d.astimezone(belem).strftime("%d/%m/%Y %H:%M") if d else "-"
+
+    def curto(d):
+        return d.astimezone(belem).strftime("%d/%m %H:%M") if d else "-"
+
+    def lista(itens, n=8):
+        itens = sorted(itens)
+        return ", ".join(itens[:n]) + (f" ... (+{len(itens) - n})" if len(itens) > n else "")
+
+    def nome_ds(ds):
+        return _DATASET_PT.get(ds) or ds.replace("_", " ")
+
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=8, leading=10)
+    txt = ParagraphStyle("t", parent=base, fontSize=9.5, leading=13)
     cab = ParagraphStyle("c", parent=base, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm,
-                            topMargin=10 * mm, bottomMargin=10 * mm, title="Relatório de coletas")
-    topo = [
-        Paragraph("<b>Relatório de coletas</b> — o que foi baixado e o que não foi",
-                  ParagraphStyle("t", parent=base, fontSize=14, leading=18)),
-        Paragraph(f"Gerado em {datetime.now().strftime('%d/%m/%Y %H:%M')} · filtros: {escape(filtros)}", base),
-        Paragraph(f"{resumo['linhas']} linha(s) · {resumo['com_dados']} com dados · {resumo['sem_dados']} sem dados na fonte · "
-                  f"<b>{resumo['falharam']} falharam</b> · {resumo['pendentes']} pendentes · "
-                  f"{resumo['com_lacunas']} com meses faltando · {_bytes_legivel(resumo['bytes'])}", base),
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=16,
+                        textColor=colors.HexColor("#1f4e79"), spaceBefore=10, spaceAfter=4, keepWithNext=1)
+    azul, cinza = colors.HexColor("#1f4e79"), colors.HexColor("#bfbfbf")
+    vermelho, amarelo = colors.HexColor("#f8d7da"), colors.HexColor("#fff3cd")
+    estilo_base = [("BACKGROUND", (0, 0), (-1, 0), azul), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                   ("GRID", (0, 0), (-1, -1), 0.3, cinza), ("TOPPADDING", (0, 0), (-1, -1), 2),
+                   ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 3),
+                   ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+
+    def tabela(cols, linhas, larguras, extra_estilo=()):
+        dados = [[Paragraph(escape(c), cab) for c in cols]] + [
+            [Paragraph(escape(str(v)), base) for v in linha] for linha in linhas]
+        t = Table(dados, repeatRows=1, colWidths=[w * mm for w in larguras])
+        t.setStyle(TableStyle(estilo_base + list(extra_estilo)))
+        return t
+
+    def secao(titulo, *corpo):
+        return [Paragraph(titulo, h2), *corpo]
+
+    fila = extra["fila"]
+    cont = {k: sum(1 for f in fila if f.status == k) for k in ("CONCLUIDA", "FALHOU", "CANCELADA", "AGUARDANDO", "RODANDO")}
+    n_f = sum(g["n"] for g in extra["falhas_por"].values())
+    corpo = [
+        Paragraph("<b>Relatório da coleta</b> — o que aconteceu, o que foi baixado e o que não foi",
+                  ParagraphStyle("tt", parent=base, fontSize=16, leading=20)),
+        Paragraph(f"Gerado em {quando(datetime.now(timezone.utc))} · filtros: {escape(filtros)}", base),
         Spacer(1, 4),
     ]
-    dados = [[Paragraph(c, cab) for c in _COLS_REL]]
-    estilo = [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f4e79")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-              ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#bfbfbf")), ("TOPPADDING", (0, 0), (-1, -1), 2),
-              ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 3),
-              ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
-    for i, r in enumerate(saida, start=1):
-        dados.append([Paragraph(escape(str(v)), base) for v in _linha_rel(r)])
+
+    # 1. resumo
+    janela = (f"Os arquivos foram gravados entre <b>{quando(extra['primeiro'])}</b> e <b>{quando(extra['ultimo'])}</b>. "
+              if extra["primeiro"] else "")
+    corpo += secao(
+        "1. Resumo",
+        Paragraph(
+            f"{janela}Foram <b>{resumo['unidades']}</b> unidades de coleta (um mês, um ano ou uma fotografia de cada dado e órgão): "
+            f"<b>{resumo['com_dados']}</b> com dados, <b>{resumo['sem_dados']}</b> sem dados na fonte (o portal não publica; "
+            f"não é erro), <b>{resumo['falharam']}</b> com falha e <b>{resumo['pendentes']}</b> pendentes. "
+            f"Total gravado: <b>{_bytes_legivel(resumo['bytes'])}</b>. "
+            f"{resumo['com_lacunas']} combinação(ões) de dado e órgão têm meses ou anos que nunca foram tentados.", txt),
+        Paragraph(
+            f"A fila automática registra <b>{len(fila)}</b> execução(ões): {cont['CONCLUIDA']} concluída(s), "
+            f"{cont['FALHOU']} que falhou(aram), {cont['CANCELADA']} cancelada(s), "
+            f"{cont['RODANDO']} rodando e {cont['AGUARDANDO']} aguardando.", txt))
+
+    # 2. por tipo de dado
+    por_ds: dict = {}
+    for r in saida:
+        d = por_ds.setdefault(r["dataset"], {"nome": r["nome"], "orgaos": set(), "ok": 0, "sd": 0, "f": 0, "p": 0, "b": 0})
+        d["orgaos"].add(r["orgao"])
+        d["ok"] += r["com_dados"]
+        d["sd"] += r["sem_dados"]
+        d["f"] += r["falharam"]
+        d["p"] += r["pendentes"]
+        d["b"] += r["bytes"]
+    linhas_ds = [[d["nome"], len(d["orgaos"]), d["ok"], d["sd"], d["f"], d["p"], _bytes_legivel(d["b"])]
+                 for d in sorted(por_ds.values(), key=lambda d: d["nome"])]
+    est = [("BACKGROUND", (4, i), (4, i), vermelho) for i, linha in enumerate(linhas_ds, 1) if linha[4]]
+    corpo += secao("2. Resultado por tipo de dado",
+                   tabela(["Dado", "Órgãos", "Com dados", "Sem dados", "Falharam", "Pendentes", "Tamanho"],
+                          linhas_ds, [95, 20, 24, 24, 24, 24, 28], est) if linhas_ds
+                   else Paragraph("Nada coletado com esses filtros.", txt))
+
+    # 3. falhas
+    if extra["falhas_por"]:
+        linhas_f = [[nome_ds(ds), motivo, g["n"], lista(g["orgaos"], 5), lista(g["pers"], 6)]
+                    for (ds, motivo), g in sorted(extra["falhas_por"].items(), key=lambda kv: -kv[1]["n"])]
+        corpo += secao("3. O que não deu certo (falhas neste momento)",
+                       Paragraph(f"<b>{n_f}</b> unidade(s) estão com falha, agrupadas pelo motivo registrado pelo sistema. "
+                                 "As que foram corrigidas e refeitas não aparecem aqui: passaram para \"com dados\" ou \"sem dados\".", txt),
+                       tabela(["Dado", "Motivo", "Qtd", "Órgãos", "Períodos"], linhas_f, [38, 82, 12, 60, 70]))
+    else:
+        corpo += secao("3. O que não deu certo (falhas neste momento)", Paragraph("Nenhuma falha neste momento.", txt))
+
+    # 4. sem dados
+    if extra["sem_dados_por"]:
+        linhas_s = [[nome_ds(ds), g["n"], lista(g["orgaos"], 6), lista(g["pers"], 8)]
+                    for ds, g in sorted(extra["sem_dados_por"].items(), key=lambda kv: nome_ds(kv[0]))]
+        corpo += secao("4. Sem dados na fonte",
+                       Paragraph("O portal respondeu normalmente, mas não publica esse dado para o órgão naquele período "
+                                 "(por exemplo, um fundo sem movimento no mês). Não é falha do coletor.", txt),
+                       tabela(["Dado", "Qtd", "Órgãos", "Períodos"], linhas_s, [48, 14, 95, 105]))
+
+    # 5. lacunas
+    com_lac = [r for r in saida if r["lacunas_n"]]
+    if com_lac:
+        corpo += secao("5. Meses ou anos que nunca foram tentados",
+                       tabela(["Dado", "Órgão", "Qtd", "Períodos faltando"],
+                              [[r["nome"], r["orgao"], r["lacunas_n"],
+                                " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else "")]
+                               for r in com_lac],
+                              [70, 40, 14, 138],
+                              [("BACKGROUND", (2, i), (2, i), amarelo) for i in range(1, len(com_lac) + 1)]))
+
+    # 6. historico da fila
+    if fila:
+        rot = {"CONCLUIDA": "Concluída", "FALHOU": "Falhou", "CANCELADA": "Cancelada",
+               "AGUARDANDO": "Aguardando", "RODANDO": "Rodando"}
+        linhas_q = []
+        for f in fila[-250:]:
+            dur = ""
+            if f.iniciada_em and f.concluida_em:
+                m = int((f.concluida_em - f.iniciada_em).total_seconds() // 60)
+                dur = f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
+            orgs = json.loads(f.orgaos_json) if f.orgaos_json else None
+            linhas_q.append([f.id, nome_ds(f.dataset) + (" (recoletar)" if f.force else ""),
+                             f"{f.ano_ini}-{f.mes_ini:02d} a {f.ano_fim}-{f.mes_fim:02d}",
+                             lista(orgs, 4) if orgs else "todos", rot.get(f.status, f.status),
+                             curto(f.iniciada_em), curto(f.concluida_em), dur, f.erro or ""])
+        est_q = []
+        for i, linha in enumerate(linhas_q, 1):
+            if linha[4] == "Falhou":
+                est_q.append(("BACKGROUND", (4, i), (4, i), vermelho))
+            elif linha[4] == "Cancelada":
+                est_q.append(("BACKGROUND", (4, i), (4, i), amarelo))
+        corpo += secao("6. Histórico das execuções (fila automática, em ordem)",
+                       Paragraph("Cada linha é um pedido de coleta. \"Recoletar\" quer dizer que os arquivos que já existiam "
+                                 "foram baixados de novo e substituídos.", txt),
+                       tabela(["#", "Dado", "Período", "Órgãos", "Situação", "Início", "Fim", "Duração", "Erro"],
+                              linhas_q, [8, 55, 38, 40, 20, 22, 22, 15, 57], est_q))
+
+    # 7. detalhe por dado e orgao
+    est_d = []
+    for i, r in enumerate(saida, 1):
         if r["falharam"]:
-            estilo.append(("BACKGROUND", (5, i), (5, i), colors.HexColor("#f8d7da")))
+            est_d.append(("BACKGROUND", (5, i), (5, i), vermelho))
         if r["lacunas_n"]:
-            estilo.append(("BACKGROUND", (7, i), (7, i), colors.HexColor("#fff3cd")))
-    t = Table(dados, repeatRows=1,
-              colWidths=[56 * mm, 40 * mm, 34 * mm, 17 * mm, 22 * mm, 17 * mm, 17 * mm, 19 * mm, 20 * mm, 30 * mm])
-    t.setStyle(TableStyle(estilo))
-    doc.build(topo + [t])
+            est_d.append(("BACKGROUND", (7, i), (7, i), amarelo))
+    corpo += secao("7. Detalhe por dado e órgão",
+                   tabela(_COLS_REL, [_linha_rel(r) for r in saida], [56, 40, 34, 17, 22, 17, 17, 19, 20, 30], est_d)
+                   if saida else Paragraph("Nada com esses filtros.", txt))
+
+    # 8. observacoes
+    corpo += secao("8. Observações",
+                   Paragraph("• \"Sem dados na fonte\" quer dizer que o portal não publica aquele mês ou ano para o órgão; não é erro.<br/>"
+                             "• O TCE-PA não é coletado: o portal exige verificação anti-robô (CAPTCHA).<br/>"
+                             "• Este relatório mostra o estado no momento em que foi gerado; gere de novo para atualizar.", txt))
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm,
+                            topMargin=10 * mm, bottomMargin=10 * mm, title="Relatório da coleta")
+    doc.build(corpo)
     return buf.getvalue()
 
 
@@ -1427,8 +1600,11 @@ def relatorio_cobertura(
             "com_lacunas": sum(1 for r in saida if r["lacunas_n"]), "bytes": sum(r["bytes"] for r in saida),
         }
         try:
-            conteudo = (_rel_xlsx if formato == "xlsx" else _rel_pdf)(
-                saida, resumo_, _filtros_texto(dataset, orgao, ano, situacao))
+            if formato == "pdf":
+                conteudo = _rel_pdf(saida, resumo_, _filtros_texto(dataset, orgao, ano, situacao),
+                                    _dados_narrativa(s, dataset, orgao, ano))
+            else:
+                conteudo = _rel_xlsx(saida, resumo_, _filtros_texto(dataset, orgao, ano, situacao))
         except ImportError:
             raise HTTPException(503, f"Exportar em {formato} precisa de uma biblioteca que este servidor ainda não tem (atualizar o sistema)")
         tipo = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if formato == "xlsx"

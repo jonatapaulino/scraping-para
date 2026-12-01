@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from app import routers, tasks
 from app.database import SessionLocal, init_db
-from app.models import Documento, DownloadStatus, JobStatus, ScrapingJob
+from app.models import ColetaFila, Documento, DownloadStatus, JobStatus, ScrapingJob
 
 falhas = 0
 
@@ -40,6 +40,12 @@ with SessionLocal() as s:
     unidade("transparencia://pncp_contratos/2023/SEDUC", S.SUCCESS, 50)
     unidade("transparencia://pncp_contratos/2025/SEDUC", S.SUCCESS, 70)
     unidade("transparencia://bens_imoveis/snapshot/SEDUC", S.SUCCESS, 10)
+    # falha com motivo registrado e uma execucao da fila (para o PDF contar a historia)
+    d = s.query(Documento).filter(Documento.url_origem == "transparencia://folha/2025/02/SESPA").one()
+    d.erro = "Falhou depois de varias tentativas: o site nao respondeu a tempo"
+    s.add(ColetaFila(dataset="folha", ano_ini=2025, mes_ini=1, ano_fim=2025, mes_fim=5, orgaos_json='["SESPA"]',
+                     status="CONCLUIDA", iniciada_em=agora, concluida_em=agora))
+    s.add(ColetaFila(dataset="folha", ano_ini=2025, mes_ini=1, ano_fim=2025, mes_fim=5, force=True, status="AGUARDANDO"))
     s.commit()
 
 
@@ -85,6 +91,9 @@ ws = load_workbook(io.BytesIO(x.body))["Relatório"]
 check(ws.max_row == 4 and ws["A1"].value == "Dado", f"Excel: cabecalho + 3 linhas com problema (veio {ws.max_row - 1})")
 pdf = rel(formato="pdf", dataset="folha")
 check(pdf.media_type == "application/pdf" and pdf.body[:5] == b"%PDF-", "PDF: arquivo valido")
+pdf_tudo = rel(formato="pdf")
+check(pdf_tudo.body[:5] == b"%PDF-" and len(pdf_tudo.body) > len(pdf.body) // 2, "PDF narrativo (falhas, sem dados, fila): gera sem erro")
+
 
 print("\nFALHAS:", falhas)
 raise SystemExit(1 if falhas else 0)
