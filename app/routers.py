@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
@@ -1192,3 +1192,285 @@ def progresso_tarefas(s: Session = Depends(get_session)):
         },
     }
  
+
+
+
+# ---------------------------------------------------------------- relatorio
+_SITUACOES_REL = ("SUCCESS", "SEM_DADOS", "FAILED", "PENDING")
+
+
+def _periodo(chave: str):
+    """'2025/03' -> (2025, 3); '2025' -> (2025, None); snapshot/intervalo -> None."""
+    p = (chave or "").split("/")
+    if len(p) == 2 and p[0].isdigit() and p[1].isdigit():
+        return int(p[0]), int(p[1])
+    if len(p) == 1 and p[0].isdigit() and len(p[0]) == 4:
+        return int(p[0]), None
+    return None
+
+
+def _fmt_periodo(p) -> str:
+    return f"{p[0]}-{p[1]:02d}" if p[1] else str(p[0])
+
+
+def _faltando(pers: set, granularidade: str) -> list:
+    """Periodos entre o primeiro e o ultimo coletados que nao tem unidade nenhuma."""
+    if granularidade == "mes":
+        meses = sorted(p for p in pers if p[1])
+        if len(meses) < 2:
+            return []
+        (a0, m0), (a1, m1) = meses[0], meses[-1]
+        esperados = {(a, m) for a in range(a0, a1 + 1) for m in range(1, 13)
+                     if (a0, m0) <= (a, m) <= (a1, m1)}
+        return sorted(esperados - set(meses))
+    if granularidade == "ano":
+        anos = sorted(p[0] for p in pers)
+        if len(anos) < 2:
+            return []
+        return [(a, None) for a in range(anos[0], anos[-1] + 1) if a not in anos]
+    return []
+
+
+_COLS_REL = ["Dado", "Órgão", "Período", "Com dados", "Sem dados na fonte", "Falharam", "Pendentes",
+             "Meses faltando", "Tamanho", "Atualizado"]
+
+
+def _bytes_legivel(n: int) -> str:
+    n = n or 0
+    return f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{n / 1e3:.1f} KB" if n >= 1e3 else f"{n} B"
+
+
+def _linha_rel(r: dict) -> list:
+    return [r["nome"], r["orgao"], r["de"] + (f" a {r['ate']}" if r["ate"] and r["ate"] != r["de"] else ""),
+            r["com_dados"], r["sem_dados"], r["falharam"], r["pendentes"], r["lacunas_n"],
+            _bytes_legivel(r["bytes"]), (r["atualizado"] or "")[:16].replace("T", " ")]
+
+
+def _filtros_texto(dataset, orgao, ano, situacao) -> str:
+    partes = []
+    if dataset:
+        partes.append(f"dado: {_DATASET_PT.get(dataset) or dataset}")
+    if orgao:
+        partes.append(f"órgão contém '{orgao}'")
+    if ano:
+        partes.append(f"ano: {ano}")
+    if situacao:
+        partes.append(f"situação: {situacao}")
+    return "; ".join(partes) or "sem filtros (tudo)"
+
+
+def _rel_xlsx(saida: list, resumo: dict, filtros: str) -> bytes:
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Relatório"
+    ws.append(_COLS_REL + ["Períodos com falha", "Períodos faltando"])
+    for r in saida:
+        ws.append(_linha_rel(r) + [" ".join(r["periodos_com_falha"]),
+                                   " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else "")])
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F4E79")
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    vermelho, amarelo = PatternFill("solid", fgColor="F8D7DA"), PatternFill("solid", fgColor="FFF3CD")
+    for row in ws.iter_rows(min_row=2):
+        if row[5].value:
+            row[5].fill = vermelho
+        if row[7].value:
+            row[7].fill = amarelo
+    for i, larg in enumerate([34, 26, 20, 11, 14, 10, 10, 13, 12, 17, 34, 34], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = larg
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    res = wb.create_sheet("Resumo")
+    res.append(["Relatório de coletas", ""])
+    res.append(["Filtros", filtros])
+    for k, v in (("Linhas", resumo["linhas"]), ("Unidades de coleta", resumo["unidades"]),
+                 ("Com dados", resumo["com_dados"]), ("Sem dados na fonte", resumo["sem_dados"]),
+                 ("Falharam", resumo["falharam"]), ("Pendentes", resumo["pendentes"]),
+                 ("Com meses faltando", resumo["com_lacunas"]), ("Tamanho", _bytes_legivel(resumo["bytes"]))):
+        res.append([k, v])
+    res["A1"].font = Font(bold=True, size=14)
+    res.column_dimensions["A"].width = 26
+    res.column_dimensions["B"].width = 60
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _rel_pdf(saida: list, resumo: dict, filtros: str) -> bytes:
+    import io
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=7.5, leading=9)
+    cab = ParagraphStyle("c", parent=base, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm,
+                            topMargin=10 * mm, bottomMargin=10 * mm, title="Relatório de coletas")
+    topo = [
+        Paragraph("<b>Relatório de coletas</b> — o que foi baixado e o que não foi",
+                  ParagraphStyle("t", parent=base, fontSize=14, leading=18)),
+        Paragraph(f"Gerado em {datetime.now().strftime('%d/%m/%Y %H:%M')} · filtros: {escape(filtros)}", base),
+        Paragraph(f"{resumo['linhas']} linha(s) · {resumo['com_dados']} com dados · {resumo['sem_dados']} sem dados na fonte · "
+                  f"<b>{resumo['falharam']} falharam</b> · {resumo['pendentes']} pendentes · "
+                  f"{resumo['com_lacunas']} com meses faltando · {_bytes_legivel(resumo['bytes'])}", base),
+        Spacer(1, 4),
+    ]
+    dados = [[Paragraph(c, cab) for c in _COLS_REL]]
+    estilo = [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f4e79")), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+              ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#bfbfbf")), ("TOPPADDING", (0, 0), (-1, -1), 2),
+              ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 3),
+              ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    for i, r in enumerate(saida, start=1):
+        dados.append([Paragraph(escape(str(v)), base) for v in _linha_rel(r)])
+        if r["falharam"]:
+            estilo.append(("BACKGROUND", (5, i), (5, i), colors.HexColor("#f8d7da")))
+        if r["lacunas_n"]:
+            estilo.append(("BACKGROUND", (7, i), (7, i), colors.HexColor("#fff3cd")))
+    t = Table(dados, repeatRows=1,
+              colWidths=[56 * mm, 40 * mm, 34 * mm, 17 * mm, 22 * mm, 17 * mm, 17 * mm, 19 * mm, 20 * mm, 30 * mm])
+    t.setStyle(TableStyle(estilo))
+    doc.build(topo + [t])
+    return buf.getvalue()
+
+
+@router.get("/relatorio/cobertura")
+def relatorio_cobertura(
+    dataset: Optional[str] = None,
+    orgao: Optional[str] = None,
+    ano: Optional[int] = None,
+    situacao: Optional[str] = None,
+    formato: str = "json",
+    s: Session = Depends(get_session),
+):
+    """Relatorio de tudo o que foi coletado dos dados abertos e do que nao foi.
+
+    Uma linha por (tipo de dado x orgao) com as unidades de coleta por situacao:
+    com dados, sem dados na fonte, com falha, pendentes, e as lacunas (meses/anos
+    sem unidade entre o primeiro e o ultimo coletados).
+    formato: json | csv | xlsx | pdf.
+    situacao: SUCCESS | SEM_DADOS | FAILED | PENDING | lacunas | problema
+    ('problema' = falhou, pendente ou com lacuna)."""
+    linhas = s.execute(
+        select(Documento.url_origem, Documento.status_download, Documento.tamanho_bytes,
+               Documento.downloaded_at).where(Documento.url_origem.like("transparencia://%"))
+    ).all()
+    datasets_vistos, anos_vistos, grupos = set(), set(), {}
+    for url, st, tam, quando in linhas:
+        ds = url.split("://", 1)[-1].split("/")[0]
+        chave, org = _parse_unidade(url)
+        per = _periodo(chave)
+        datasets_vistos.add(ds)
+        if per:
+            anos_vistos.add(per[0])
+        if dataset and ds != dataset:
+            continue
+        if orgao and orgao.lower() not in (org or "(todos)").lower():
+            continue
+        if ano and not (per and per[0] == ano):
+            continue
+        g = grupos.setdefault((ds, org or "(todos)"), {
+            "n": dict.fromkeys(_SITUACOES_REL, 0), "pers": set(), "falhas": set(),
+            "bytes": 0, "quando": None,
+        })
+        g["n"][st.value] = g["n"].get(st.value, 0) + 1
+        if per:
+            g["pers"].add(per)
+            if st.value == "FAILED":
+                g["falhas"].add(per)
+        g["bytes"] += tam or 0
+        if quando and (g["quando"] is None or quando > g["quando"]):
+            g["quando"] = quando
+
+    saida = []
+    for (ds, org), g in sorted(grupos.items(), key=lambda kv: (_DATASET_PT.get(kv[0][0], kv[0][0]), kv[0][1])):
+        spec = transparencia.get_spec(ds)
+        falt = _faltando(g["pers"], getattr(spec, "granularity", ""))
+        n = g["n"]
+        if situacao in _SITUACOES_REL and not n.get(situacao):
+            continue
+        if situacao == "lacunas" and not falt:
+            continue
+        if situacao == "problema" and not (n["FAILED"] or n["PENDING"] or falt):
+            continue
+        pers = sorted(g["pers"])
+        saida.append({
+            "dataset": ds,
+            "nome": _DATASET_PT.get(ds) or ds.replace("_", " "),
+            "orgao": org,
+            "total": sum(n.values()),
+            "com_dados": n["SUCCESS"], "sem_dados": n["SEM_DADOS"],
+            "falharam": n["FAILED"], "pendentes": n["PENDING"],
+            "de": _fmt_periodo(pers[0]) if pers else "", "ate": _fmt_periodo(pers[-1]) if pers else "",
+            "periodos_com_falha": [_fmt_periodo(p) for p in sorted(g["falhas"])][:24],
+            "lacunas": [_fmt_periodo(p) for p in falt][:24], "lacunas_n": len(falt),
+            "bytes": g["bytes"],
+            "atualizado": g["quando"].isoformat() if g["quando"] else None,
+        })
+
+    if formato in ("xlsx", "pdf"):
+        resumo_ = {
+            "linhas": len(saida), "unidades": sum(r["total"] for r in saida),
+            "com_dados": sum(r["com_dados"] for r in saida), "sem_dados": sum(r["sem_dados"] for r in saida),
+            "falharam": sum(r["falharam"] for r in saida), "pendentes": sum(r["pendentes"] for r in saida),
+            "com_lacunas": sum(1 for r in saida if r["lacunas_n"]), "bytes": sum(r["bytes"] for r in saida),
+        }
+        try:
+            conteudo = (_rel_xlsx if formato == "xlsx" else _rel_pdf)(
+                saida, resumo_, _filtros_texto(dataset, orgao, ano, situacao))
+        except ImportError:
+            raise HTTPException(503, f"Exportar em {formato} precisa de uma biblioteca que este servidor ainda não tem (atualizar o sistema)")
+        tipo = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if formato == "xlsx"
+                else "application/pdf")
+        return Response(content=conteudo, media_type=tipo,
+                        headers={"Content-Disposition": f'attachment; filename="relatorio-coletas.{formato}"'})
+
+    if formato == "csv":
+        import csv
+        import io
+
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(["dado", "orgao", "unidades", "com_dados", "sem_dados_na_fonte", "falharam", "pendentes",
+                    "de", "ate", "periodos_com_falha", "periodos_faltando", "bytes", "atualizado"])
+        for r in saida:
+            w.writerow([r["nome"], r["orgao"], r["total"], r["com_dados"], r["sem_dados"], r["falharam"],
+                        r["pendentes"], r["de"], r["ate"], " ".join(r["periodos_com_falha"]),
+                        " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else ""),
+                        r["bytes"], r["atualizado"] or ""])
+        return Response(
+            content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="relatorio-coletas.csv"'},
+        )
+
+    return {
+        "resumo": {
+            "linhas": len(saida),
+            "unidades": sum(r["total"] for r in saida),
+            "com_dados": sum(r["com_dados"] for r in saida),
+            "sem_dados": sum(r["sem_dados"] for r in saida),
+            "falharam": sum(r["falharam"] for r in saida),
+            "pendentes": sum(r["pendentes"] for r in saida),
+            "com_lacunas": sum(1 for r in saida if r["lacunas_n"]),
+            "bytes": sum(r["bytes"] for r in saida),
+        },
+        "filtros": {
+            "datasets": sorted(
+                ({"slug": d, "nome": _DATASET_PT.get(d) or d.replace("_", " ")} for d in datasets_vistos),
+                key=lambda x: x["nome"],
+            ),
+            "anos": sorted(anos_vistos, reverse=True),
+        },
+        "linhas": saida,
+    }
