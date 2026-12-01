@@ -1092,6 +1092,10 @@ function relQuery(extra = {}) {
   return q.toString();
 }
 
+// data curta (dd/mm/aa hh:mm) para caber na tabela
+const relData = (iso) =>
+  iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—";
+
 let relPrimeira = true;
 async function loadRelatorio() {
   try {
@@ -1114,7 +1118,7 @@ async function loadRelatorio() {
           return `<tr><td>${escHtml(l.nome)}</td><td class="nowrap"><b>${escHtml(l.orgao)}</b></td>` +
             `<td class="nowrap mono">${escHtml(l.de)}${l.ate && l.ate !== l.de ? " a " + escHtml(l.ate) : ""}</td>` +
             `<td>${l.com_dados}</td><td>${l.sem_dados}</td><td>${falha}</td><td>${l.pendentes}</td><td>${falt}</td>` +
-            `<td class="nowrap">${fmtBytes(l.bytes)}</td><td class="mono">${fmtDate(l.atualizado)}</td></tr>`;
+            `<td class="nowrap">${fmtBytes(l.bytes)}</td><td class="nowrap mono">${relData(l.atualizado)}</td></tr>`;
         }).join("") + (r.linhas.length > 600 ? `<tr><td colspan="10" class="empty">mostrando 600 de ${r.linhas.length} — use os filtros ou baixe o CSV</td></tr>` : "")
       : '<tr><td colspan="10" class="empty">nada com esses filtros</td></tr>';
     ["csv", "xlsx", "pdf"].forEach((f) => { $("rel-" + f).href = API + "/relatorio/cobertura?" + relQuery({ formato: f }); });

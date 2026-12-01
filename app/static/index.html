@@ -298,7 +298,7 @@
   </section>
 
     <section class="panel" id="rel-cobertura">
-    <div class="panel-header">
+    <div class="panel-header rel-cab">
       <h2>Relatório de coletas — o que foi baixado e o que não foi</h2>
       <div class="filters">
         <select id="rel-dataset" title="Tipo de dado"><option value="">Todos os dados</option></select>
@@ -318,10 +318,10 @@
       </div>
     </div>
     <div id="rel-resumo" class="hint">carregando…</div>
-    <table>
-      <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th>Sem dados na fonte</th><th>Falharam</th><th>Pendentes</th><th>Meses faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
+    <div class="tabela-rolavel"><table>
+      <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th title="O portal não publica esse mês/ano para o órgão (não é erro)">Sem dados</th><th title="Tentou e não conseguiu: dá para refazer">Falharam</th><th>Pendentes</th><th title="Meses/anos entre o primeiro e o último coletados que nunca foram tentados">Faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
       <tbody id="rel-tbody"><tr><td colspan="10" class="empty">carregando…</td></tr></tbody>
-    </table>
+    </table></div>
     <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
   </section>
 
@@ -349,6 +349,6 @@
 </main>
 
 <div id="toast"></div>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
