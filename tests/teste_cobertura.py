@@ -1,7 +1,6 @@
 """Relatorio de coberturas: o que foi baixado e o que nao foi (com filtros)."""
 import csv
 import io
-import uuid
 from datetime import datetime, timezone
 
 from app import routers, tasks
@@ -74,7 +73,7 @@ check(prob == {("folha", "SESPA"), ("folha", "SEDUC"), ("pncp_contratos", "SEDUC
 check(("bens_imoveis", "SEDUC") not in prob, "o que esta completo nao entra em 'problema'")
 
 resp = rel(formato="csv", dataset="folha")
-corpo = "".join(c if isinstance(c, str) else c.decode("utf-8") for c in resp.body_iterator)
+corpo = resp.body.decode("utf-8")
 check(corpo.startswith("﻿"), "CSV: comeca com BOM (abre com acento no Excel)")
 linhas = list(csv.reader(io.StringIO(corpo.lstrip("﻿")), delimiter=";"))
 check(linhas[0][0] == "dado" and len(linhas) == 3 and "Folha" in linhas[1][0], "CSV: cabecalho + 1 linha por orgao")

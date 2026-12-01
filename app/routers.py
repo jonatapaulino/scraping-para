@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
@@ -1449,8 +1449,8 @@ def relatorio_cobertura(
                         r["pendentes"], r["de"], r["ate"], " ".join(r["periodos_com_falha"]),
                         " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else ""),
                         r["bytes"], r["atualizado"] or ""])
-        return StreamingResponse(
-            iter(["\ufeff" + buf.getvalue()]), media_type="text/csv; charset=utf-8",
+        return Response(
+            content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="relatorio-coletas.csv"'},
         )
 
