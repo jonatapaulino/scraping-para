@@ -808,14 +808,32 @@ const FILA_ROTULO = {
   FALHOU: ["Falhou", "FAILED"], CANCELADA: ["Cancelada", "CANCELLED"],
 };
 
+const FILA_POR_PAG = 12;
+let filaPag = 0;
+let filaItens = [];
+
 async function loadFila() {
-  const itens = await api("/fila");
-  $("fila-box").hidden = !itens.length;
+  filaItens = await api("/fila");
+  $("fila-box").hidden = !filaItens.length;
+  desenhaFila();
+}
+
+function desenhaFila() {
+  const total = filaItens.length;
+  const paginas = Math.max(1, Math.ceil(total / FILA_POR_PAG));
+  filaPag = Math.min(Math.max(filaPag, 0), paginas - 1);
+  $("fila-pag").hidden = total <= FILA_POR_PAG;
+  $("fila-pag-info").textContent = `${filaPag * FILA_POR_PAG + 1}–${Math.min(total, (filaPag + 1) * FILA_POR_PAG)} de ${total}`;
+  $("fila-ant").disabled = filaPag === 0;
+  $("fila-prox").disabled = filaPag >= paginas - 1;
+  const ordemDe = new Map();
   let pos = 0;
-  $("fila-tbody").innerHTML = itens
+  filaItens.forEach((i) => { if (i.status === "AGUARDANDO") ordemDe.set(i.id, ++pos); });
+  $("fila-tbody").innerHTML = filaItens
+    .slice(filaPag * FILA_POR_PAG, (filaPag + 1) * FILA_POR_PAG)
     .map((i) => {
       const [rot, cls] = FILA_ROTULO[i.status] || [i.status, ""];
-      const ordem = i.status === "AGUARDANDO" ? `${++pos}º` : "";
+      const ordem = ordemDe.has(i.id) ? `${ordemDe.get(i.id)}º` : "";
       return `<tr><td class="nowrap">${esc(ordem)}</td><td>${esc(i.nome)}${i.recoletar ? ' <span class="hint">(recoletar)</span>' : ""}</td>` +
         `<td class="nowrap">${esc(i.periodo)}</td><td>${esc(i.orgaos)}</td>` +
         `<td class="nowrap"><span class="badge ${cls}" title="${esc(i.erro || "")}">${esc(rot)}</span></td>` +
@@ -824,6 +842,9 @@ async function loadFila() {
     })
     .join("");
 }
+
+$("fila-ant").addEventListener("click", () => { filaPag--; desenhaFila(); });
+$("fila-prox").addEventListener("click", () => { filaPag++; desenhaFila(); });
 
 $("btn-fila").addEventListener("click", async () => {
   const todos = $("folha-todos").checked;

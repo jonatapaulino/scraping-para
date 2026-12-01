@@ -205,7 +205,36 @@
         <button id="fila-esvaziar" class="mini" title="Tira da fila tudo o que ainda não começou">esvaziar fila</button></h3>
       <table><thead><tr><th>#</th><th>Dataset</th><th>Período</th><th>Órgãos</th><th>Situação</th><th></th></tr></thead>
         <tbody id="fila-tbody"></tbody></table>
+      <div class="pagination" id="fila-pag" hidden><button class="mini" id="fila-ant">‹ anterior</button><span id="fila-pag-info"></span><button class="mini" id="fila-prox">próximo ›</button></div>
     </div>
+  </section>
+
+  <section class="panel" id="rel-cobertura">
+    <div class="panel-header rel-cab">
+      <h2>Relatório de coletas — o que foi baixado e o que não foi</h2>
+      <div class="filters">
+        <select id="rel-dataset" title="Tipo de dado"><option value="">Todos os dados</option></select>
+        <input id="rel-orgao" placeholder="órgão (parte do nome)" style="width:170px">
+        <select id="rel-ano" title="Ano"><option value="">Todos os anos</option></select>
+        <select id="rel-sit" title="Situação">
+          <option value="">Todas as situações</option>
+          <option value="problema">Só o que tem problema</option>
+          <option value="FAILED">Com falha</option>
+          <option value="PENDING">Pendente</option>
+          <option value="lacunas">Com meses faltando</option>
+          <option value="SEM_DADOS">Sem dados na fonte</option>
+          <option value="SUCCESS">Com dados</option>
+        </select>
+        <button id="rel-atualizar" class="mini">atualizar</button>
+        <span class="hint">baixar:</span> <a id="rel-csv" class="mini" href="#" title="Planilha simples (CSV)">CSV</a> <a id="rel-xlsx" class="mini" href="#" title="Excel (.xlsx), com filtros e cores">Excel</a> <a id="rel-pdf" class="mini" href="#" title="PDF para mostrar a alguém">PDF</a>
+      </div>
+    </div>
+    <div id="rel-resumo" class="hint">carregando…</div>
+    <div class="tabela-rolavel"><table>
+      <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th title="O portal não publica esse mês/ano para o órgão (não é erro)">Sem dados</th><th title="Tentou e não conseguiu: dá para refazer">Falharam</th><th>Pendentes</th><th title="Meses/anos entre o primeiro e o último coletados que nunca foram tentados">Faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
+      <tbody id="rel-tbody"><tr><td colspan="10" class="empty">carregando…</td></tr></tbody>
+    </table></div>
+    <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
   </section>
 
   <section class="panel" id="drive-box">
@@ -297,33 +326,7 @@
     </table>
   </section>
 
-    <section class="panel" id="rel-cobertura">
-    <div class="panel-header rel-cab">
-      <h2>Relatório de coletas — o que foi baixado e o que não foi</h2>
-      <div class="filters">
-        <select id="rel-dataset" title="Tipo de dado"><option value="">Todos os dados</option></select>
-        <input id="rel-orgao" placeholder="órgão (parte do nome)" style="width:170px">
-        <select id="rel-ano" title="Ano"><option value="">Todos os anos</option></select>
-        <select id="rel-sit" title="Situação">
-          <option value="">Todas as situações</option>
-          <option value="problema">Só o que tem problema</option>
-          <option value="FAILED">Com falha</option>
-          <option value="PENDING">Pendente</option>
-          <option value="lacunas">Com meses faltando</option>
-          <option value="SEM_DADOS">Sem dados na fonte</option>
-          <option value="SUCCESS">Com dados</option>
-        </select>
-        <button id="rel-atualizar" class="mini">atualizar</button>
-        <span class="hint">baixar:</span> <a id="rel-csv" class="mini" href="#" title="Planilha simples (CSV)">CSV</a> <a id="rel-xlsx" class="mini" href="#" title="Excel (.xlsx), com filtros e cores">Excel</a> <a id="rel-pdf" class="mini" href="#" title="PDF para mostrar a alguém">PDF</a>
-      </div>
-    </div>
-    <div id="rel-resumo" class="hint">carregando…</div>
-    <div class="tabela-rolavel"><table>
-      <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th title="O portal não publica esse mês/ano para o órgão (não é erro)">Sem dados</th><th title="Tentou e não conseguiu: dá para refazer">Falharam</th><th>Pendentes</th><th title="Meses/anos entre o primeiro e o último coletados que nunca foram tentados">Faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
-      <tbody id="rel-tbody"><tr><td colspan="10" class="empty">carregando…</td></tr></tbody>
-    </table></div>
-    <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
-  </section>
+
 
 <section class="panel">
     <div class="panel-header">
@@ -349,6 +352,6 @@
 </main>
 
 <div id="toast"></div>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
