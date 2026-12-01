@@ -64,6 +64,10 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")
 
 
+class _SemValor(RuntimeError):
+    """O painel nao tem o valor pedido (ex.: um ano que nao existe no app): sem dados, nao e erro."""
+
+
 class _Qlik:
     """Cliente minimo do motor do Qlik (JSON-RPC por WebSocket)."""
 
@@ -100,7 +104,7 @@ class _Qlik:
         if numero is not None:
             v.update({"qIsNumeric": True, "qNumber": numero})
         if not self.rpc("SelectValues", f, [[v], False, False])["qReturn"]:
-            raise RuntimeError(f"Qlik: nao selecionou {campo}={texto}")
+            raise _SemValor(f"Qlik: nao selecionou {campo}={texto}")
 
     def hipercubo(self, campos: list[str]) -> Iterator[list]:
         cubo = {"qInfo": {"qType": "coleta"}, "qHyperCubeDef": {
@@ -176,6 +180,10 @@ def _tabela(app: str, tabela: str, ano: int, mes: Optional[int] = None, prefixo:
                 linha = {k: (_texto(v) if _TEXTO.search(k) else _valor(v)) for k, v in zip(nomes, valores)}
                 yield {**(extra or {}), **_datas(linha)}
             log.info("MPPA %s %s/%s: %d linhas", tabela, ano, mes or "-", enviadas)
+            return
+        except _SemValor as e:
+            # o painel nao tem esse ano/mes (ex.: 2019 nao existe no app): vira SEM_DADOS, sem insistir
+            log.info("MPPA %s %s/%s: %s — sem dados no painel", tabela, ano, mes or "-", e)
             return
         except (OSError, RuntimeError) as e:
             # so tenta de novo se nada saiu ainda (senao duplicaria linhas)
