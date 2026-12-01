@@ -93,12 +93,26 @@ def folha_periods() -> list[dict]:
     return _meses(2010)  # a API tem folha desde 2010
 
 
+MESES_ABREV = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
+
+
+def mes_api(mes: int) -> int:
+    """A API de remuneracao da Defensoria usa o mes de 0 a 11 (enum MesType):
+    janeiro = 0, dezembro = 11. Mandar 1..12 desloca tudo um mes (e 12 da erro 400)."""
+    return mes - 1
+
+
 def folha_iter(recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
     if not _meu(siglas):
         return
+    esperado = MESES_ABREV[recorte["mes"] - 1]
     with http_client.new_client(timeout=180) as c:
         for r in _paginado(c, "POST", "/ggp/remuneracao/busca",
-                           corpo={"mes": recorte["mes"], "ano": recorte["ano"]}):
+                           corpo={"mes": mes_api(recorte["mes"]), "ano": recorte["ano"]}):
+            # trava: a propria linha diz de que mes e — nunca gravar um mes sob o nome de outro
+            if str(r.get("mes") or "").upper()[:3] != esperado or str(r.get("ano")) != str(recorte["ano"]):
+                raise RuntimeError(
+                    f"Folha DPE-PA: pedi {esperado}/{recorte['ano']} e a API devolveu {r.get('mes')}/{r.get('ano')}")
             yield _plano({k: v for k, v in r.items() if k not in
                           ("createdBy", "createdDate", "lastModifiedBy", "lastModifiedDate", "ativo")})
 

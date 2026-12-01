@@ -797,6 +797,8 @@ def _ugs_empenhos(ano):
     def _get():
         itens = []
         for o in _data(_get_json(f"{EMP_BASE}/filtros/orgaos-empenho", {"ano": ano})):
+            if not o.get("id_orgao"):
+                continue
             ugs = _data(_get_json(
                 f"{EMP_BASE}/filtros/unidades-gestoras-empenho",
                 {"orgao": o["id_orgao"], "ano": ano},
@@ -819,6 +821,8 @@ def _ugs_despesas(ano):
     def _get():
         itens = []
         for o in despesas.list_orgaos(ano):
+            if not o.get("id_orgao"):
+                continue  # a API traz itens sem id (ex.: sigla 'XX' em 2023) — derrubava o ano inteiro
             nome = str(o.get("orgao") or "").strip()
             suf = f"-{o['sigla']}"
             pai_nome = nome[: -len(suf)] if nome.endswith(suf) else nome
