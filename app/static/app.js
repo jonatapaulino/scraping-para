@@ -1195,7 +1195,7 @@ async function loadRelatorio() {
       : '<tr><td colspan="10" class="empty">nada com esses filtros</td></tr>';
     };
     relRedesenha();
-    ["csv", "xlsx", "pdf"].forEach((f) => { $("rel-" + f).href = API + "/relatorio/cobertura?" + relQuery({ formato: f }); });
+    ["csv", "xlsx", "pdf", "pdf_orgaos"].forEach((f) => { $("rel-" + f).href = API + "/relatorio/cobertura?" + relQuery({ formato: f }); });
   } catch (err) {
     $("rel-tbody").innerHTML = `<tr><td colspan="10" class="empty">não consegui carregar o relatório: ${escHtml(err.message)}</td></tr>`;
   }

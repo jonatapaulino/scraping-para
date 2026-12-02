@@ -1451,6 +1451,201 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     return buf.getvalue()
 
 
+# ---- PDF "por orgao": matriz de quem tem o que (montada a partir do que foi coletado) ----
+_COLS_ORGAO = ["Folha", "Empenhos", "Despesas", "Pagamentos", "Receitas", "Diárias", "Licitações", "Contratos",
+               "Convênios", "Pessoal e estrutura", "Planejamento", "Outros"]
+_DS_COLUNA = {
+    "Folha": ("folha", "tjpa_folha", "dpepa_folha", "alepa_folha", "tcm_folha", "mppa_folha"),
+    "Empenhos": ("empenhos", "tjpa_empenhos", "tcm_empenhos", "mppa_empenhos", "empenhos_ug"),
+    "Despesas": ("despesas", "despesas_ug", "dpepa_despesas", "alepa_despesas", "tcm_despesas", "mppa_despesas"),
+    "Pagamentos": ("alepa_pagamentos", "tcm_pagamentos", "mppa_pagamentos"),
+    "Receitas": ("receitas", "dpepa_receitas", "alepa_receitas", "tcm_receitas", "mppa_receitas"),
+    "Diárias": ("diarias", "alepa_diarias", "alepa_diarias_deputados", "tcm_diarias", "mppa_diarias"),
+    "Licitações": ("licitacoes", "tjpa_licitacoes", "dpepa_licitacoes", "alepa_licitacoes"),
+    "Contratos": ("pncp_contratos", "dpepa_contratos", "alepa_contratos"),
+    "Convênios": ("transf_voluntarias", "dpepa_convenios", "sigplan_convenios_entidades",
+                  "sigplan_convenios_pref_obras", "sigplan_convenios_pref_obras_sf", "sigplan_convenios_prefeituras"),
+    "Pessoal e estrutura": ("alepa_quadro_pessoal", "alepa_estagiarios", "alepa_terceirizados"),
+    "Planejamento": ("sigplan_acoes", "sigplan_programas_ano", "sigplan_programas_ppa", "sigplan_invest_equipamentos",
+                     "sigplan_invest_obras", "sigplan_invest_obras_sf"),
+}
+_COLUNA_DE = {ds: col for col, dss in _DS_COLUNA.items() for ds in dss}  # o resto cai em "Outros"
+_GRUPOS_PODER = (  # (prefixo do dado, nome da linha)
+    ("tjpa_", "TJPA — Tribunal de Justiça (inclui FRJ e FRC nos empenhos)"),
+    ("dpepa_", "DPE-PA — Defensoria Pública"),
+    ("alepa_", "ALEPA e entidades (PSSP-ALEPA, FRTPA, FELEPA, IGEPPS ALEPA)"),
+    ("tcm_", "TCM-PA — Tribunal de Contas dos Municípios"),
+    ("mppa_", "MPPA — Ministério Público"),
+    ("sigplan_", "ESTADO-PA — SIGPLAN (abrangência estadual)"),
+)
+_NOTAS_FIXAS = {
+    "tjpa_": "Folha só em out/nov/dez de cada ano (é o que o tribunal publica).",
+    "sigplan_": "Ações, programas, obras e investimentos; convênios com entidades e prefeituras.",
+}
+
+
+def _nz(s: str) -> str:
+    import re
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().upper()
+    s = re.sub(r"[^A-Z0-9]", "", s)
+    return s[:-2] if s.endswith("PA") and len(s) > 4 else s
+
+
+def _rel_pdf_orgaos(saida: list) -> bytes:
+    """Matriz 'quem tem o que': Executivo (uma linha por orgao), outros poderes e fundos.
+    Tudo sai do que foi coletado; as observacoes de falha vem da contagem do sistema."""
+    import io
+    from xml.sax.saxutils import escape
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    def eh_poder(ds):
+        return any(ds.startswith(p) for p, _ in _GRUPOS_PODER)
+
+    base = ParagraphStyle("b", fontName="Helvetica", fontSize=9, leading=12)
+    peq = ParagraphStyle("p", parent=base, fontSize=8, leading=10.5)
+    cel = ParagraphStyle("c", parent=base, fontSize=8.5, leading=10.5)
+    cab = ParagraphStyle("h", parent=base, fontName="Helvetica-Bold", fontSize=7, leading=8.5,
+                         textColor=colors.white, alignment=1)
+    azul = colors.HexColor("#1f4e79")
+    h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=azul,
+                        spaceBefore=8, spaceAfter=3)
+    fundo = {"sim": colors.HexColor("#d4edda"), "–": colors.HexColor("#f2f2f2"), "?": colors.HexColor("#fff3cd"),
+             "geral": colors.HexColor("#dbe9f6")}
+    rotulo = {"sim": "<font name='Helvetica-Bold' color='#1e6b2f'>sim</font>", "–": "<font color='#9a9a9a'>-</font>",
+              "?": "<font name='Helvetica-Bold' color='#8a6d00'>?</font>", "geral": "<font color='#1f4e79'>geral</font>"}
+
+    tem: dict = {}      # dataset -> orgaos (normalizados) com dados
+    ds_com_dados = set()
+    falhas = []
+    for r in saida:
+        if r["com_dados"]:
+            tem.setdefault(r["dataset"], set()).add(_nz(r["orgao"]))
+            ds_com_dados.add(r["dataset"])
+        if r["falharam"]:
+            falhas.append(r)
+    folha_orgaos = sorted({r["orgao"] for r in saida if r["dataset"] == "folha" and r["com_dados"]})
+
+    def estilo_base():
+        return [("BACKGROUND", (0, 0), (-1, 0), azul), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#bfbfbf")), ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 1), (0, -1), 5)]
+
+    def tabela(linhas):  # linhas: [(nome, obs, {coluna: valor})]
+        dados = [[Paragraph("Órgão", ParagraphStyle("o", parent=cab, alignment=0))]
+                 + [Paragraph(c, cab) for c in _COLS_ORGAO]]
+        estilo = estilo_base()
+        for i, (nome, obs, vals) in enumerate(linhas, start=1):
+            txt = f"<b>{escape(nome)}</b>" + (f"<br/><font size=7 color='#555555'>{escape(obs)}</font>" if obs else "")
+            linha = [Paragraph(txt, cel)]
+            for j, c in enumerate(_COLS_ORGAO, start=1):
+                v = vals.get(c, "–")
+                estilo.append(("BACKGROUND", (j, i), (j, i), fundo[v]))
+                linha.append(Paragraph(rotulo[v], ParagraphStyle("x", parent=cel, alignment=1)))
+            dados.append(linha)
+        t = Table(dados, repeatRows=1, colWidths=[63 * mm] + [17.4 * mm] * len(_COLS_ORGAO))
+        t.setStyle(TableStyle(estilo))
+        return t
+
+    def com_dados_no_grupo(datasets):
+        out: dict = {}
+        for ds in datasets:
+            if ds in ds_com_dados:
+                out[_COLUNA_DE.get(ds, "Outros")] = "sim"
+        return out
+
+    # 1. Executivo: uma linha por orgao
+    exec_ds = {ds for ds in ds_com_dados if not eh_poder(ds) and ds not in ("empenhos_ug", "despesas_ug")}
+    geral = {_COLUNA_DE.get(ds, "Outros") for ds in exec_ds}
+    por_sigla = {"Empenhos": "empenhos", "Despesas": "despesas", "Licitações": "licitacoes",
+                 "Contratos": "pncp_contratos", "Convênios": "transf_voluntarias"}
+    linhas_exec = []
+    for o in folha_orgaos:
+        vals, duvida = {"Folha": "sim"}, []
+        for col, ds in por_sigla.items():
+            if _nz(o) in tem.get(ds, set()):
+                vals[col] = "sim"
+            elif col in ("Empenhos", "Despesas"):
+                vals[col] = "?"
+                duvida.append(col.lower())
+        for col in geral - {"Folha"} - set(por_sigla):
+            vals[col] = "geral"
+        obs = "Empenhos e despesas: o portal usa outro nome para este órgão; não foi possível confirmar." if duvida else ""
+        linhas_exec.append((o, obs, vals))
+
+    # 2. outros poderes: uma linha por grupo
+    linhas_poder = []
+    for prefixo, nome in _GRUPOS_PODER:
+        dss = [ds for ds in ds_com_dados if ds.startswith(prefixo)]
+        if not dss and not any(r["dataset"].startswith(prefixo) for r in saida):
+            continue
+        vals = com_dados_no_grupo(dss)
+        notas = [_NOTAS_FIXAS[prefixo]] if prefixo in _NOTAS_FIXAS else []
+        n_f = sum(r["falharam"] for r in saida if r["dataset"].startswith(prefixo))
+        if n_f:
+            notas.append(f"{n_f} coleta(s) com falha (veja o item 4).")
+        linhas_poder.append((nome, " ".join(notas), vals))
+
+    # 3. fundos e encargos (unidades gestoras)
+    fundos = sorted({r["orgao"] for r in saida if r["dataset"] in ("empenhos_ug", "despesas_ug") and r["com_dados"]},
+                    key=str.upper)
+    vistos, nomes_fundos = set(), []
+    for f in fundos:
+        if _nz(f) not in vistos:
+            vistos.add(_nz(f))
+            nomes_fundos.append(f)
+    linhas_fundos = []
+    if nomes_fundos:
+        linhas_fundos.append(("Fundos e encargos (unidades gestoras dentro de órgãos maiores)",
+                              ", ".join(nomes_fundos) + ".", com_dados_no_grupo(["empenhos_ug", "despesas_ug"])))
+
+    # 4. o que nao foi possivel coletar
+    itens = [f"<b>{escape(r['nome'])}</b> ({escape(r['orgao'])}): {r['falharam']} período(s) com falha"
+             + (f" — {escape(', '.join(r['periodos_com_falha'][:6]))}" if r["periodos_com_falha"] else "") + "."
+             for r in sorted(falhas, key=lambda r: -r["falharam"])]
+    itens += ["<b>TCE-PA — Tribunal de Contas do Estado:</b> o portal exige CAPTCHA (verificação anti-robô) e não pode ser coletado automaticamente."]
+
+    from datetime import datetime as _dt
+
+    def secao(titulo, conteudo, junto=False):
+        bloco = [Paragraph(titulo, h2), conteudo]
+        return [KeepTogether(bloco)] if junto else bloco
+
+    corpo = [
+        Paragraph("<b>Dados coletados por órgão — Pará</b>", ParagraphStyle("t", parent=base, fontSize=17, leading=21, textColor=azul)),
+        Paragraph(f"Portal da Transparência do Estado e portais próprios dos outros poderes · posição em {_dt.now().strftime('%d/%m/%Y')}",
+                  ParagraphStyle("s", parent=base, fontSize=10, leading=13, textColor=colors.HexColor("#444444"))),
+        Spacer(1, 6),
+        Paragraph("<b>Como ler:</b> <b>sim</b> = coletado, até onde cada portal publica; <b>-</b> = não coletado ou o portal não publica; "
+                  "<b>?</b> = o portal usa outro nome para esse órgão nesse dado e o sistema não conseguiu confirmar sozinho; "
+                  "<b>geral</b> = coletado para o Executivo como um todo, sem divisão por órgão.", base),
+        Spacer(1, 4),
+    ]
+    corpo += secao(f"1. Poder Executivo — {len(linhas_exec)} órgãos, autarquias, fundações e empresas", tabela(linhas_exec)) \
+        if linhas_exec else []
+    if linhas_poder:
+        corpo += secao("2. Outros poderes e órgãos autônomos", tabela(linhas_poder), junto=True)
+    if linhas_fundos:
+        corpo += secao("3. Fundos e encargos", tabela(linhas_fundos), junto=True)
+    corpo += secao("4. Itens que não foi possível coletar",
+                   Paragraph("<br/>".join("• " + i for i in itens), base), junto=True)
+    corpo += [Spacer(1, 8), Paragraph(
+        "<b>Observações.</b> Cada portal publica o que quer: nem todo órgão tem todos os tipos de dado. Os nomes são as siglas "
+        "usadas pelo sistema; os nomes por extenso e os períodos de cada falha estão no Excel do relatório.", peq)]
+
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm,
+                      bottomMargin=12 * mm, title="Dados coletados por órgão").build(corpo)
+    return buf.getvalue()
+
+
 @router.get("/relatorio/cobertura")
 def relatorio_cobertura(
     dataset: Optional[str] = None,
@@ -1465,7 +1660,7 @@ def relatorio_cobertura(
     Uma linha por (tipo de dado x orgao) com as unidades de coleta por situacao:
     com dados, sem dados na fonte, com falha, pendentes, e as lacunas (meses/anos
     sem unidade entre o primeiro e o ultimo coletados).
-    formato: json | csv | xlsx | pdf.
+    formato: json | csv | xlsx | pdf (texto) | pdf_orgaos (matriz por orgao).
     situacao: SUCCESS | SEM_DADOS | FAILED | PENDING | lacunas | problema
     ('problema' = falhou, pendente ou com lacuna)."""
     linhas = s.execute(
@@ -1525,7 +1720,7 @@ def relatorio_cobertura(
             "atualizado": g["quando"].isoformat() if g["quando"] else None,
         })
 
-    if formato in ("xlsx", "pdf"):
+    if formato in ("xlsx", "pdf", "pdf_orgaos"):
         resumo_ = {
             "linhas": len(saida), "unidades": sum(r["total"] for r in saida),
             "com_dados": sum(r["com_dados"] for r in saida), "sem_dados": sum(r["sem_dados"] for r in saida),
@@ -1533,7 +1728,9 @@ def relatorio_cobertura(
             "com_lacunas": sum(1 for r in saida if r["lacunas_n"]), "bytes": sum(r["bytes"] for r in saida),
         }
         try:
-            if formato == "pdf":
+            if formato == "pdf_orgaos":
+                conteudo = _rel_pdf_orgaos(saida)
+            elif formato == "pdf":
                 conteudo = _rel_pdf(saida, resumo_, _filtros_texto(dataset, orgao, ano, situacao),
                                     _dados_narrativa(s, dataset, orgao, ano))
             else:
@@ -1542,8 +1739,9 @@ def relatorio_cobertura(
             raise HTTPException(503, f"Exportar em {formato} precisa de uma biblioteca que este servidor ainda não tem (atualizar o sistema)")
         tipo = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if formato == "xlsx"
                 else "application/pdf")
+        arquivo = "dados-coletados-por-orgao.pdf" if formato == "pdf_orgaos" else f"relatorio-coletas.{formato}"
         return Response(content=conteudo, media_type=tipo,
-                        headers={"Content-Disposition": f'attachment; filename="relatorio-coletas.{formato}"'})
+                        headers={"Content-Disposition": f'attachment; filename="{arquivo}"'})
 
     if formato == "csv":
         import csv
