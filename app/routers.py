@@ -1372,7 +1372,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=16,
                         textColor=colors.HexColor("#1f4e79"), spaceBefore=10, spaceAfter=4, keepWithNext=1)
     azul, cinza = colors.HexColor("#1f4e79"), colors.HexColor("#bfbfbf")
-    vermelho, amarelo = colors.HexColor("#f8d7da"), colors.HexColor("#fff3cd")
+    vermelho = colors.HexColor("#f8d7da")
     estilo_base = [("BACKGROUND", (0, 0), (-1, 0), azul), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                    ("GRID", (0, 0), (-1, -1), 0.3, cinza), ("TOPPADDING", (0, 0), (-1, -1), 2),
                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 3),
@@ -1446,32 +1446,32 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
                                  "(por exemplo, um fundo sem movimento no mês). Não é falha do coletor.", txt),
                        tabela(["Dado", "Qtd", "Órgãos", "Períodos"], linhas_s, [48, 14, 95, 105]))
 
-    # 5. lacunas
+    # 5. lacunas (so o resumo; a lista completa de periodos fica no Excel/CSV)
     com_lac = [r for r in saida if r["lacunas_n"]]
     if com_lac:
-        corpo += secao("5. Meses ou anos que nunca foram tentados",
-                       tabela(["Dado", "Órgão", "Qtd", "Períodos faltando"],
-                              [[r["nome"], r["orgao"], r["lacunas_n"],
-                                " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else "")]
-                               for r in com_lac],
-                              [70, 40, 14, 138],
-                              [("BACKGROUND", (2, i), (2, i), amarelo) for i in range(1, len(com_lac) + 1)]))
+        por_lac: dict = {}
+        for r in com_lac:
+            d = por_lac.setdefault(r["nome"], {"orgaos": set(), "meses": 0})
+            d["orgaos"].add(r["orgao"])
+            d["meses"] += r["lacunas_n"]
+        corpo += secao(
+            "5. Períodos que o sistema não tentou",
+            Paragraph(
+                "Em alguns dados, entre o primeiro e o último período coletados, há meses ou anos que o sistema nunca pediu ao portal. "
+                "Isso pode ser lacuna de verdade ou só o jeito como aquele dado foi coletado (por exemplo, uma fotografia por ano). "
+                "A lista completa de períodos, por órgão, está no Excel ou no CSV do relatório.", txt),
+            tabela(["Dado", "Órgãos com períodos não tentados", "Períodos no total"],
+                   [[nome, len(d["orgaos"]), d["meses"]]
+                    for nome, d in sorted(por_lac.items(), key=lambda kv: -kv[1]["meses"])],
+                   [120, 55, 40]))
+    else:
+        corpo += secao("5. Períodos que o sistema não tentou", Paragraph("Nenhum.", txt))
 
-    # 6. detalhe por dado e orgao
-    est_d = []
-    for i, r in enumerate(saida, 1):
-        if r["falharam"]:
-            est_d.append(("BACKGROUND", (5, i), (5, i), vermelho))
-        if r["lacunas_n"]:
-            est_d.append(("BACKGROUND", (7, i), (7, i), amarelo))
-    corpo += secao("6. Detalhe por dado e órgão",
-                   tabela(_COLS_REL, [_linha_rel(r) for r in saida], [56, 40, 34, 17, 22, 17, 17, 19, 20, 30], est_d)
-                   if saida else Paragraph("Nada com esses filtros.", txt))
-
-    # 7. observacoes
-    corpo += secao("7. Observações",
+    # 6. observacoes
+    corpo += secao("6. Observações",
                    Paragraph("• \"Sem dados na fonte\" quer dizer que o portal não publica aquele mês ou ano para o órgão; não é erro.<br/>"
                              "• O TCE-PA não é coletado: o portal exige verificação anti-robô (CAPTCHA).<br/>"
+                             "• A tabela completa, uma linha por dado e órgão, está no Excel e no CSV do relatório.<br/>"
                              "• Este relatório mostra o estado no momento em que foi gerado; gere de novo para atualizar.", txt))
 
     buf = io.BytesIO()
