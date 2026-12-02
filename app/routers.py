@@ -1305,7 +1305,7 @@ def _rel_xlsx(saida: list, resumo: dict, filtros: str) -> bytes:
 
 def _dados_narrativa(s, dataset, orgao, ano) -> dict:
     """Dados extras do PDF 'o que aconteceu na coleta': janela de tempo, falhas por
-    motivo (com os periodos), sem dados por tipo e historico da fila. Respeita os filtros."""
+    motivo (com os periodos) e sem dados por tipo. Respeita os filtros."""
     docs = s.execute(
         select(Documento.url_origem, Documento.status_download, Documento.erro, Documento.downloaded_at)
         .where(Documento.url_origem.like("transparencia://%"))
@@ -1337,11 +1337,7 @@ def _dados_narrativa(s, dataset, orgao, ano) -> dict:
         g["n"] += 1
         g["orgaos"].add(org or "(todos)")
         g["pers"].add(rotulo_per)
-    fila = s.execute(select(ColetaFila).order_by(ColetaFila.id)).scalars().all()
-    if dataset:
-        fila = [f for f in fila if f.dataset == dataset]
-    return {"primeiro": primeiro, "ultimo": ultimo, "falhas_por": falhas_por,
-            "sem_dados_por": sem_dados_por, "fila": fila}
+    return {"primeiro": primeiro, "ultimo": ultimo, "falhas_por": falhas_por, "sem_dados_por": sem_dados_por}
 
 
 def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None) -> bytes:
@@ -1354,7 +1350,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    extra = extra or {"primeiro": None, "ultimo": None, "falhas_por": {}, "sem_dados_por": {}, "fila": []}
+    extra = extra or {"primeiro": None, "ultimo": None, "falhas_por": {}, "sem_dados_por": {}}
     belem = timezone(timedelta(hours=-3))
 
     def quando(d):
@@ -1392,8 +1388,6 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     def secao(titulo, *corpo):
         return [Paragraph(titulo, h2), *corpo]
 
-    fila = extra["fila"]
-    cont = {k: sum(1 for f in fila if f.status == k) for k in ("CONCLUIDA", "FALHOU", "CANCELADA", "AGUARDANDO", "RODANDO")}
     n_f = sum(g["n"] for g in extra["falhas_por"].values())
     corpo = [
         Paragraph("<b>Relatório da coleta</b> — o que aconteceu, o que foi baixado e o que não foi",
@@ -1412,11 +1406,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
             f"<b>{resumo['com_dados']}</b> com dados, <b>{resumo['sem_dados']}</b> sem dados na fonte (o portal não publica; "
             f"não é erro), <b>{resumo['falharam']}</b> com falha e <b>{resumo['pendentes']}</b> pendentes. "
             f"Total gravado: <b>{_bytes_legivel(resumo['bytes'])}</b>. "
-            f"{resumo['com_lacunas']} combinação(ões) de dado e órgão têm meses ou anos que nunca foram tentados.", txt),
-        Paragraph(
-            f"A fila automática registra <b>{len(fila)}</b> execução(ões): {cont['CONCLUIDA']} concluída(s), "
-            f"{cont['FALHOU']} que falhou(aram), {cont['CANCELADA']} cancelada(s), "
-            f"{cont['RODANDO']} rodando e {cont['AGUARDANDO']} aguardando.", txt))
+            f"{resumo['com_lacunas']} combinação(ões) de dado e órgão têm meses ou anos que nunca foram tentados.", txt))
 
     # 2. por tipo de dado
     por_ds: dict = {}
@@ -1467,46 +1457,19 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
                               [70, 40, 14, 138],
                               [("BACKGROUND", (2, i), (2, i), amarelo) for i in range(1, len(com_lac) + 1)]))
 
-    # 6. historico da fila
-    if fila:
-        rot = {"CONCLUIDA": "Concluída", "FALHOU": "Falhou", "CANCELADA": "Cancelada",
-               "AGUARDANDO": "Aguardando", "RODANDO": "Rodando"}
-        linhas_q = []
-        for f in fila[-250:]:
-            dur = ""
-            if f.iniciada_em and f.concluida_em:
-                m = int((f.concluida_em - f.iniciada_em).total_seconds() // 60)
-                dur = f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m} min"
-            orgs = json.loads(f.orgaos_json) if f.orgaos_json else None
-            linhas_q.append([f.id, nome_ds(f.dataset) + (" (recoletar)" if f.force else ""),
-                             f"{f.ano_ini}-{f.mes_ini:02d} a {f.ano_fim}-{f.mes_fim:02d}",
-                             lista(orgs, 4) if orgs else "todos", rot.get(f.status, f.status),
-                             curto(f.iniciada_em), curto(f.concluida_em), dur, f.erro or ""])
-        est_q = []
-        for i, linha in enumerate(linhas_q, 1):
-            if linha[4] == "Falhou":
-                est_q.append(("BACKGROUND", (4, i), (4, i), vermelho))
-            elif linha[4] == "Cancelada":
-                est_q.append(("BACKGROUND", (4, i), (4, i), amarelo))
-        corpo += secao("6. Histórico das execuções (fila automática, em ordem)",
-                       Paragraph("Cada linha é um pedido de coleta. \"Recoletar\" quer dizer que os arquivos que já existiam "
-                                 "foram baixados de novo e substituídos.", txt),
-                       tabela(["#", "Dado", "Período", "Órgãos", "Situação", "Início", "Fim", "Duração", "Erro"],
-                              linhas_q, [8, 55, 38, 40, 20, 22, 22, 15, 57], est_q))
-
-    # 7. detalhe por dado e orgao
+    # 6. detalhe por dado e orgao
     est_d = []
     for i, r in enumerate(saida, 1):
         if r["falharam"]:
             est_d.append(("BACKGROUND", (5, i), (5, i), vermelho))
         if r["lacunas_n"]:
             est_d.append(("BACKGROUND", (7, i), (7, i), amarelo))
-    corpo += secao("7. Detalhe por dado e órgão",
+    corpo += secao("6. Detalhe por dado e órgão",
                    tabela(_COLS_REL, [_linha_rel(r) for r in saida], [56, 40, 34, 17, 22, 17, 17, 19, 20, 30], est_d)
                    if saida else Paragraph("Nada com esses filtros.", txt))
 
-    # 8. observacoes
-    corpo += secao("8. Observações",
+    # 7. observacoes
+    corpo += secao("7. Observações",
                    Paragraph("• \"Sem dados na fonte\" quer dizer que o portal não publica aquele mês ou ano para o órgão; não é erro.<br/>"
                              "• O TCE-PA não é coletado: o portal exige verificação anti-robô (CAPTCHA).<br/>"
                              "• Este relatório mostra o estado no momento em que foi gerado; gere de novo para atualizar.", txt))
