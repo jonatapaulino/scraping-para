@@ -91,6 +91,8 @@ ws = load_workbook(io.BytesIO(x.body))["Relatório"]
 check(ws.max_row == 4 and ws["A1"].value == "Dado", f"Excel: cabecalho + 3 linhas com problema (veio {ws.max_row - 1})")
 pdf = rel(formato="pdf", dataset="folha")
 check(pdf.media_type == "application/pdf" and pdf.body[:5] == b"%PDF-", "PDF: arquivo valido")
+pdf_org = rel(formato="pdf_orgaos")
+check(pdf_org.media_type == "application/pdf" and pdf_org.body[:5] == b"%PDF-", "PDF por orgao: arquivo valido")
 pdf_tudo = rel(formato="pdf")
 check(pdf_tudo.body[:5] == b"%PDF-" and len(pdf_tudo.body) > len(pdf.body) // 2, "PDF narrativo (falhas, sem dados, fila): gera sem erro")
 
