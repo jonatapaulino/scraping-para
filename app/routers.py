@@ -1348,7 +1348,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import CondPageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     extra = extra or {"primeiro": None, "ultimo": None, "falhas_por": {}, "sem_dados_por": {}}
     belem = timezone(timedelta(hours=-3))
@@ -1370,7 +1370,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
     txt = ParagraphStyle("t", parent=base, fontSize=9.5, leading=13)
     cab = ParagraphStyle("c", parent=base, fontName="Helvetica-Bold", textColor=colors.white, alignment=1)
     h2 = ParagraphStyle("h2", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=16,
-                        textColor=colors.HexColor("#1f4e79"), spaceBefore=10, spaceAfter=4, keepWithNext=1)
+                        textColor=colors.HexColor("#1f4e79"), spaceBefore=10, spaceAfter=4)
     azul, cinza = colors.HexColor("#1f4e79"), colors.HexColor("#bfbfbf")
     vermelho = colors.HexColor("#f8d7da")
     estilo_base = [("BACKGROUND", (0, 0), (-1, 0), azul), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -1386,7 +1386,7 @@ def _rel_pdf(saida: list, resumo: dict, filtros: str, extra: dict | None = None)
         return t
 
     def secao(titulo, *corpo):
-        return [Paragraph(titulo, h2), *corpo]
+        return [CondPageBreak(40 * mm), Paragraph(titulo, h2), *corpo]
 
     n_f = sum(g["n"] for g in extra["falhas_por"].values())
     corpo = [
