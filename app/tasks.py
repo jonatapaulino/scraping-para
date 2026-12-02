@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError as SAOperationalError
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
-from app import broker, coleta, config, drive, http_client, storage, transparencia
+from app import broker, coleta, config, drive, http_client, spa_js, storage, transparencia
 from app.celery_app import celery
 from app.database import SessionLocal, init_db
 from app.models import (
@@ -672,6 +672,8 @@ def discover_page(self, payload: dict):
             select(Secretaria.pdf_filtro).where(Secretaria.id == secretaria_id)
         ).scalar_one_or_none()
     docs, pages = extract_links(url, html, pdf_filtro)
+    # sites montados por JavaScript: os arquivos do Drive ficam dentro dos .js
+    docs += [normalize_url(u) for u in spa_js.documentos_do_drive(url, html)]
 
     doc_payloads, page_payloads = [], []
     with SessionLocal() as s:
