@@ -341,17 +341,21 @@ def _page_key(url: str) -> str:
     return hashlib.sha256(normalize_url(url).encode()).hexdigest()
 
 
-def _claim_page(session, url: str, job_id: uuid.UUID) -> bool:
+def _claim_page(session, url: str, job_id: uuid.UUID, force: bool = False) -> bool:
     """Tenta reclamar a pagina p/ este crawl. True = pode raspar (nova ou
-    claim expirada); False = outro job/worker raspou dentro da janela."""
+    claim expirada); False = outro job/worker raspou dentro da janela.
+    Com `force`, ignora a janela de outras rodadas, mas continua visitando cada
+    pagina UMA vez por execucao (senao as paginas que linkam umas as outras
+    fazem a fila crescer sem fim)."""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=config.CRAWL_DEDUP_HOURS)
+    refazer = CrawledPage.job_id != job_id if force else CrawledPage.crawled_at < cutoff
     claimed = session.execute(
         pg_insert(CrawledPage)
         .values(url_hash=_page_key(url), url=url, job_id=job_id)
         .on_conflict_do_update(
             index_elements=["url_hash"],
             set_={"crawled_at": func.now(), "job_id": job_id},
-            where=CrawledPage.crawled_at < cutoff,
+            where=refazer,
         )
         .returning(CrawledPage.url_hash)
     ).scalar_one_or_none()
@@ -719,12 +723,12 @@ def discover_page(self, payload: dict):
 
         if depth < max_depth:
             for page_url in pages:
-                if not force and not _claim_page(s, page_url, job_id):
+                if not _claim_page(s, page_url, job_id, force):
                     continue
                 _inc_pending(s, job_id)
                 page_payloads.append(page_url)
 
-        _claim_page(s, url, job_id)  # marca/atualiza a pagina atual
+        _claim_page(s, url, job_id, force)  # marca/atualiza a pagina atual
         finish_task_unit(s, job_id)
         s.commit()
 
