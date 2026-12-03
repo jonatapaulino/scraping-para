@@ -78,3 +78,14 @@ for corpo, ok in ((b"%PDF-1.4 x", True), (b"PK\x03\x04zip", True), (b"<html>pagi
     size, first, trunc = tasks._stream_to_tmp(_Cli(corpo), "u", tmp, hashlib.sha256())
     assert (not trunc) == ok, (corpo, trunc)
 print("ok2")
+
+# links do Drive / Sheets em paginas HTML comuns
+html = (f'<a href="https://drive.google.com/file/d/{ID1}/view?usp=sharing">Regulamento 2024</a>'
+        f'<a href="https://docs.google.com/spreadsheets/d/{SHEET}/edit">https://docs.google.com/spreadsheets/d/{SHEET}/edit</a>'
+        '<a href="https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrSt">pasta</a><a href="/sobre">sobre</a>')
+d, p = tasks.extract_links("https://s.pa.gov.br/portarias", html, "")
+assert len(d) == 2, d
+assert any(f"id={ID1}" in u and "nome=Regulamento_2024" in u for u in d), d
+assert any(f"/d/{SHEET}/export" in u for u in d), d
+assert p == ["https://s.pa.gov.br/sobre"], p
+print("ok3")

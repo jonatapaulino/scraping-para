@@ -37,6 +37,16 @@ def url_download(file_id: str, nome: str = "") -> str:
     return url
 
 
+def link_google(href: str, texto: str = "") -> str | None:
+    """Link de arquivo do Drive ou planilha do Sheets num <a> comum -> URL de download.
+    Pastas do Drive nao baixam (None)."""
+    m = re.search(_DRIVE_ID, href)
+    if m:
+        return url_download(m.group(1), "" if texto.startswith("http") else texto)
+    m = _PLANILHA.search(href)
+    return url_planilha(m.group(1)) if m else None
+
+
 def url_planilha(sheet_id: str) -> str:
     """Planilha do Google Sheets baixada como .xlsx (precisa estar publica)."""
     return (f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=xlsx"
