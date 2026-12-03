@@ -43,9 +43,10 @@ log = logging.getLogger(__name__)
 SPOOL_MAX_BYTES = 64 * 1024 * 1024
 PDF_MAGIC = b"%PDF-"
 ZIP_MAGIC = b"PK"  # .zip e .xlsx (planilha) comecam assim
-_EXT_ARQUIVO = (".pdf", ".zip", ".xlsx")
+_EXT_ARQUIVO = (".pdf", ".zip", ".xlsx", ".docx")
 _TIPOS = {".pdf": "application/pdf", ".zip": "application/zip",
-          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 SKIP_SCHEMES = ("mailto:", "javascript:", "tel:", "#")
 
 # urllib3: falhas de rede sao tao transientes quanto as de download — sem
@@ -375,9 +376,9 @@ def extract_links(
         abs_url, _ = urldefrag(urljoin(page_url, href))
         if urlparse(abs_url).scheme not in ("http", "https"):
             continue
-        google = spa_js.link_google(abs_url, a.get_text(" ", strip=True))
-        if google:  # arquivo do Drive / planilha do Sheets: o link nao termina em .pdf
-            docs.append(normalize_url(google))
+        google = spa_js.links_google(abs_url, a.get_text(" ", strip=True))
+        if google or re.search(r"(?:drive|docs)\.google\.com/", abs_url):  # Drive/Sheets/pasta: o link nao termina em .pdf
+            docs += [normalize_url(g) for g in google]
             continue
         abs_url = normalize_url(abs_url)
         # .pdf no path OU na query (ex: arquivo.php?arq=/doc.pdf) — magic bytes valida falso-positivo

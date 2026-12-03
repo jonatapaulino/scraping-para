@@ -25,6 +25,9 @@ _ROTULO = re.compile(
     r"(?:href|url|link):\s*[`\"'][^`\"']*" + _DRIVE_ID
 )
 _PLANILHA = re.compile(r"docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})")
+_PASTA = re.compile(r"drive\.google\.com/drive/folders/([A-Za-z0-9_-]{15,})")
+_ENTRADA = re.compile(r'<a href="([^"]+)"[^>]*>.*?flip-entry-title">([^<]+)<', re.S)
+MAX_NIVEL_PASTA = 3
 _CHUNK = re.compile(r"\./([A-Za-z0-9_.-]+\.js)")
 
 
@@ -45,6 +48,47 @@ def link_google(href: str, texto: str = "") -> str | None:
         return url_download(m.group(1), "" if texto.startswith("http") else texto)
     m = _PLANILHA.search(href)
     return url_planilha(m.group(1)) if m else None
+
+
+@lru_cache(maxsize=256)
+def _html_pasta(pasta_id: str) -> str:
+    with http_client.new_client(timeout=30) as c:
+        r = c.get(f"https://drive.google.com/embeddedfolderview?id={pasta_id}")
+        r.raise_for_status()
+        return r.text
+
+
+def arquivos_da_pasta(pasta_id: str, nivel: int = 0, vistos: set | None = None) -> list[str]:
+    """Links de download dos arquivos e planilhas de uma pasta PUBLICA do Drive
+    (inclui subpastas, ate MAX_NIVEL_PASTA niveis). [] se a pasta nao abre."""
+    vistos = vistos if vistos is not None else set()
+    if pasta_id in vistos or nivel > MAX_NIVEL_PASTA:
+        return []
+    vistos.add(pasta_id)
+    try:
+        html = _html_pasta(pasta_id)
+    except Exception as exc:
+        log.warning("Pasta do Drive %s indisponivel: %s", pasta_id, exc)
+        return []
+    out = []
+    for href, titulo in _ENTRADA.findall(html):
+        sub = _PASTA.search(href)
+        if sub:
+            out += arquivos_da_pasta(sub.group(1), nivel + 1, vistos)
+            continue
+        u = link_google(href, titulo.strip())
+        if u:
+            out.append(u)
+    return out
+
+
+def links_google(href: str, texto: str = "") -> list[str]:
+    """Um <a> que aponta para o Google: arquivo, planilha ou pasta -> URLs de download."""
+    m = _PASTA.search(href)
+    if m:
+        return arquivos_da_pasta(m.group(1))
+    u = link_google(href, texto)
+    return [u] if u else []
 
 
 def url_planilha(sheet_id: str) -> str:
