@@ -375,6 +375,10 @@ def extract_links(
         abs_url, _ = urldefrag(urljoin(page_url, href))
         if urlparse(abs_url).scheme not in ("http", "https"):
             continue
+        google = spa_js.link_google(abs_url, a.get_text(" ", strip=True))
+        if google:  # arquivo do Drive / planilha do Sheets: o link nao termina em .pdf
+            docs.append(normalize_url(google))
+            continue
         abs_url = normalize_url(abs_url)
         # .pdf no path OU na query (ex: arquivo.php?arq=/doc.pdf) — magic bytes valida falso-positivo
         if any(e in abs_url.lower() for e in _EXT_ARQUIVO):
