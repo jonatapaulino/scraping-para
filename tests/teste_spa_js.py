@@ -41,7 +41,7 @@ import io
 from app import tasks
 
 d, _ = tasks.extract_links("https://s.pa.gov.br/lic", '<a href="/m/Edital_PE_12.zip">e</a><a href="/m/a.pdf">p</a><a href="/x.docx">d</a>', "")
-assert sorted(u.rsplit("/", 1)[1] for u in d) == ["Edital_PE_12.zip", "a.pdf"], d
+assert sorted(u.rsplit("/", 1)[1] for u in d) == ["Edital_PE_12.zip", "a.pdf", "x.docx"], d
 assert tasks._filename_from_url("https://s.pa.gov.br/m/Edital_PE_12.zip") == "Edital_PE_12.zip"
 assert tasks._filename_from_url(docs[0]).endswith(".xlsx")
 assert tasks._minio_path("GDP", "https://s.pa.gov.br/m/2026/Edital_PE_12.zip").endswith(".zip")
@@ -89,3 +89,24 @@ assert any(f"id={ID1}" in u and "nome=Regulamento_2024" in u for u in d), d
 assert any(f"/d/{SHEET}/export" in u for u in d), d
 assert p == ["https://s.pa.gov.br/sobre"], p
 print("ok3")
+
+# pastas do Drive e .docx
+PASTA = "1eVyYvqejz6N8BAOxrX97YyIZfauTF-6g"
+SUB = "1AbCdEfGhIjKlMnOpQrStUv"
+html_pasta = {
+    PASTA: ('<a href="https://docs.google.com/spreadsheets/d/' + SHEET + '/edit?usp=drive_web"><div>'
+            '<div class="flip-entry-title">CONTRATOS 2026</div></div></a>'
+            '<a href="https://drive.google.com/drive/folders/' + SUB + '"><div class="flip-entry-title">Subpasta</div></a>'),
+    SUB: '<a href="https://drive.google.com/file/d/' + ID1 + '/view"><div class="flip-entry-title">Ata 01</div></a>',
+}
+spa_js._html_pasta = lambda i: html_pasta[i]
+arqs = spa_js.arquivos_da_pasta(PASTA)
+assert len(arqs) == 2, arqs
+assert any(f"/d/{SHEET}/export" in u for u in arqs) and any(f"id={ID1}" in u and "nome=Ata_01" in u for u in arqs), arqs
+d, p = tasks.extract_links("https://s.pa.gov.br/x", '<a href="https://drive.google.com/drive/folders/' + PASTA + '">pasta</a>', "")
+assert len(d) == 2, d
+assert spa_js.links_google("https://drive.google.com/drive/folders/" + "x" * 5, "") == []  # id curto demais: ignora
+d, _ = tasks.extract_links("https://s.pa.gov.br/x", '<a href="/m/modelo.docx">m</a>', "")
+assert [u.rsplit("/", 1)[1] for u in d] == ["modelo.docx"], d
+assert tasks._minio_path("GDP", "https://s.pa.gov.br/m/2026/modelo.docx").endswith(".docx")
+print("ok4")
