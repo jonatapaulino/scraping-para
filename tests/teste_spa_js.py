@@ -30,3 +30,51 @@ assert any(ID3 in d for d in docs)
 assert spa_js.documentos_do_drive("https://x.pa.gov.br/", "<a href='https://drive.google.com/file/d/" + ID1 + "/view'>") == []
 assert spa_js.documentos_do_drive("https://x.pa.gov.br/", "<html>sem script</html>") == []
 print("ok")
+
+# planilhas do Google Sheets e arquivos .zip / .xlsx
+SHEET = "1NgRZ7xNijFELivgoGSuVddakALz4lyRH"
+spa_js._baixa_js = lambda u: "x=`https://docs.google.com/spreadsheets/d/" + SHEET + "/edit?usp=drive_link`"
+docs = spa_js.documentos_do_drive("https://x.pa.gov.br/transparencia", HTML)
+assert len(docs) == 1 and f"/d/{SHEET}/export?format=xlsx" in docs[0] and docs[0].endswith(".xlsx"), docs
+
+import io
+from app import tasks
+
+d, _ = tasks.extract_links("https://s.pa.gov.br/lic", '<a href="/m/Edital_PE_12.zip">e</a><a href="/m/a.pdf">p</a><a href="/x.docx">d</a>', "")
+assert sorted(u.rsplit("/", 1)[1] for u in d) == ["Edital_PE_12.zip", "a.pdf"], d
+assert tasks._filename_from_url("https://s.pa.gov.br/m/Edital_PE_12.zip") == "Edital_PE_12.zip"
+assert tasks._filename_from_url(docs[0]).endswith(".xlsx")
+assert tasks._minio_path("GDP", "https://s.pa.gov.br/m/2026/Edital_PE_12.zip").endswith(".zip")
+
+
+class _Resp:
+    def __init__(self, corpo):
+        self.corpo = corpo
+
+    def raise_for_status(self):
+        pass
+
+    def iter_bytes(self, n):
+        yield self.corpo
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+class _Cli:
+    def __init__(self, corpo):
+        self.corpo = corpo
+
+    def stream(self, m, u):
+        return _Resp(self.corpo)
+
+
+import hashlib
+for corpo, ok in ((b"%PDF-1.4 x", True), (b"PK\x03\x04zip", True), (b"<html>pagina</html>", False)):
+    tmp = io.BytesIO()
+    size, first, trunc = tasks._stream_to_tmp(_Cli(corpo), "u", tmp, hashlib.sha256())
+    assert (not trunc) == ok, (corpo, trunc)
+print("ok2")

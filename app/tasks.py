@@ -42,6 +42,10 @@ log = logging.getLogger(__name__)
 
 SPOOL_MAX_BYTES = 64 * 1024 * 1024
 PDF_MAGIC = b"%PDF-"
+ZIP_MAGIC = b"PK"  # .zip e .xlsx (planilha) comecam assim
+_EXT_ARQUIVO = (".pdf", ".zip", ".xlsx")
+_TIPOS = {".pdf": "application/pdf", ".zip": "application/zip",
+          ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 SKIP_SCHEMES = ("mailto:", "javascript:", "tel:", "#")
 
 # urllib3: falhas de rede sao tao transientes quanto as de download — sem
@@ -369,7 +373,7 @@ def extract_links(
             continue
         abs_url = normalize_url(abs_url)
         # .pdf no path OU na query (ex: arquivo.php?arq=/doc.pdf) — magic bytes valida falso-positivo
-        if ".pdf" in abs_url.lower():
+        if any(e in abs_url.lower() for e in _EXT_ARQUIVO):
             if _pdf_allow(abs_url, pdf_filtro):
                 docs.append(abs_url)
             # fora da whitelist: descarta — PDF nao e pagina navegavel e
@@ -396,7 +400,7 @@ def _filename_from_url(url: str) -> str:
     ]
     for cand in candidates:
         name = unquote(cand).rsplit("/", 1)[-1]
-        if name.lower().endswith(".pdf"):
+        if name.lower().endswith(_EXT_ARQUIVO):
             return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
     return f"doc-{hashlib.sha256(url.encode()).hexdigest()[:8]}.pdf"
 
@@ -569,7 +573,9 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
         for chunk in resp.iter_bytes(256 * 1024):
             if len(first) < len(PDF_MAGIC):
                 first += chunk[: len(PDF_MAGIC) - len(first)]
-                if first != PDF_MAGIC[: len(first)]:
+                if len(first) >= len(PDF_MAGIC) and not (
+                    first == PDF_MAGIC or first.startswith(ZIP_MAGIC)
+                ):
                     truncated = True
                     break
             sha.update(chunk)
@@ -865,7 +871,7 @@ def download_document(self, payload: dict):
 
         path = caminho_proprio or _minio_path(sigla, url)
 
-        _publica_arquivo(tmp, path, size, "application/pdf")
+        _publica_arquivo(tmp, path, size, _TIPOS.get(os.path.splitext(path)[1].lower(), "application/pdf"))
 
         with SessionLocal() as s:
             try:
