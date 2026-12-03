@@ -592,6 +592,25 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
     return size, first, truncated
 
 
+def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
+    """Como _stream_to_tmp, mas se o http:// nao conecta (timeout/erro de conexao)
+    tenta o mesmo endereco em https:// — ha sites (ex.: saude.pa.gov.br) que so
+    respondem em https. Devolve (tamanho, primeiros bytes, magic_truncado, sha)."""
+    alvos = [url]
+    if url.startswith("http://"):
+        alvos.append("https://" + url[len("http://"):])
+    for i, alvo in enumerate(alvos):
+        sha = hashlib.sha256()
+        tmp.seek(0)
+        tmp.truncate(0)
+        try:
+            return (*_stream_to_tmp(client, alvo, tmp, sha), sha)
+        except (httpx.ConnectTimeout, httpx.ConnectError):
+            if i == len(alvos) - 1:
+                raise
+            log.info("%s nao conectou em http — tentando https", url)
+
+
 class _Cancelado(Exception):
     """O usuario cancelou o job no meio de uma coleta longa."""
 
@@ -819,7 +838,7 @@ def download_document(self, payload: dict):
         try:
             with http_client.new_client() as c:
                 try:
-                    size, first, truncated_magic = _stream_to_tmp(c, url, tmp, sha)
+                    size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     alt = _fallback_url(url, base_url) if 400 <= code < 500 else None
