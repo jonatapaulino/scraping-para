@@ -24,6 +24,7 @@ _ROTULO = re.compile(
     r"(?:label|nome|titulo|title|name):\s*[`\"']([^`\"']{3,200})[`\"']\s*,\s*"
     r"(?:href|url|link):\s*[`\"'][^`\"']*" + _DRIVE_ID
 )
+_PLANILHA = re.compile(r"docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,})")
 _CHUNK = re.compile(r"\./([A-Za-z0-9_.-]+\.js)")
 
 
@@ -34,6 +35,12 @@ def url_download(file_id: str, nome: str = "") -> str:
         nome = re.sub(r"[^\w.\-]+", "_", nome, flags=re.UNICODE).strip("_")[:120]
         url += f"&nome={quote(nome)}.pdf"
     return url
+
+
+def url_planilha(sheet_id: str) -> str:
+    """Planilha do Google Sheets baixada como .xlsx (precisa estar publica)."""
+    return (f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=xlsx"
+            f"&nome=planilha_{sheet_id[:8]}.xlsx")
 
 
 def links_drive_em_js(js: str) -> dict[str, str]:
@@ -73,6 +80,7 @@ def documentos_do_drive(page_url: str, html: str) -> list[str]:
     if not scripts:
         return []
     achados: dict[str, str] = {}
+    planilhas: set[str] = set()
     vistos: set[str] = set()
     fila = list(scripts)
     while fila and len(vistos) < MAX_SCRIPTS:
@@ -85,11 +93,12 @@ def documentos_do_drive(page_url: str, html: str) -> list[str]:
         except Exception as exc:  # um chunk fora do ar nao derruba a pagina
             log.warning("JS %s indisponivel: %s", u, exc)
             continue
+        planilhas.update(_PLANILHA.findall(js))
         for i, rotulo in links_drive_em_js(js).items():
             if not achados.get(i):
                 achados[i] = rotulo
         base = u.rsplit("/", 1)[0] + "/"
         fila += [base + n for n in _CHUNK.findall(js) if base + n not in vistos]
-    if achados:
-        log.info("%s: %d arquivos do Drive nos .js", page_url, len(achados))
-    return [url_download(i, r) for i, r in achados.items()]
+    if achados or planilhas:
+        log.info("%s: %d arquivos do Drive e %d planilhas nos .js", page_url, len(achados), len(planilhas))
+    return [url_download(i, r) for i, r in achados.items()] + [url_planilha(i) for i in sorted(planilhas)]

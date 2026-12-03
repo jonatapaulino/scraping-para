@@ -763,7 +763,9 @@ def document_file(doc_id: uuid.UUID, download: bool = False, s: Session = Depend
     if not storage.existe(key):
         raise HTTPException(404, "Arquivo nao esta mais na pasta de downloads")
     filename = key.rsplit("/", 1)[-1]
-    media_type = "text/csv" if filename.lower().endswith(".csv") else "application/pdf"
+    media_type = {".csv": "text/csv", ".zip": "application/zip",
+                  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(
+        os.path.splitext(filename.lower())[1], "application/pdf")
     return FileResponse(
         storage.caminho(key),
         media_type=media_type,
