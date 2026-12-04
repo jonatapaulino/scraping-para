@@ -363,6 +363,19 @@ def _claim_page(session, url: str, job_id: uuid.UUID, force: bool = False) -> bo
     return claimed is not None
 
 
+def _marca_lida(session, url: str, job_id: uuid.UUID) -> None:
+    """Registra que a pagina foi LIDA agora (cria ou atualiza o horario). Sem isso,
+    reler uma pagina na mesma execucao nao mexia no crawled_at, e o painel parecia
+    parado em 'ultima pagina lida'."""
+    session.execute(
+        pg_insert(CrawledPage)
+        .values(url_hash=_page_key(url), url=url, job_id=job_id)
+        .on_conflict_do_update(
+            index_elements=["url_hash"], set_={"crawled_at": func.now(), "job_id": job_id}
+        )
+    )
+
+
 def extract_links(
     page_url: str, html: str, pdf_filtro: str | None = None
 ) -> tuple[list[str], list[str]]:
@@ -597,6 +610,7 @@ def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
     """Como _stream_to_tmp, mas se o http:// nao conecta (timeout/erro de conexao)
     tenta o mesmo endereco em https:// — ha sites (ex.: saude.pa.gov.br) que so
     respondem em https. Devolve (tamanho, primeiros bytes, magic_truncado, sha)."""
+    url = http_client.prefere_https(url)
     alvos = [url]
     if url.startswith("http://"):
         alvos.append("https://" + url[len("http://"):])
@@ -605,7 +619,10 @@ def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
         tmp.seek(0)
         tmp.truncate(0)
         try:
-            return (*_stream_to_tmp(client, alvo, tmp, sha), sha)
+            res = (*_stream_to_tmp(client, alvo, tmp, sha), sha)
+            if i > 0:
+                http_client.HOSTS_SO_HTTPS.add(http_client._host(url))
+            return res
         except (httpx.ConnectTimeout, httpx.ConnectError):
             if i == len(alvos) - 1:
                 raise
@@ -752,7 +769,7 @@ def discover_page(self, payload: dict):
                 _inc_pending(s, job_id)
                 page_payloads.append(page_url)
 
-        _claim_page(s, url, job_id, force)  # marca/atualiza a pagina atual
+        _marca_lida(s, url, job_id)  # a pagina foi lida agora
         finish_task_unit(s, job_id)
         s.commit()
 
@@ -1681,6 +1698,17 @@ def coletar_fonte(self, payload: dict):
         log.info("Coleta %s ok: %d registros, %d colunas -> %s", sigla, total, n_colunas, path)
 
 
+def _job_encerrado(job_id) -> bool:
+    """True se a coleta (job) ja terminou/foi cancelada. Desconhecido = False (mantem)."""
+    try:
+        jid = uuid.UUID(str(job_id))
+    except (ValueError, TypeError):
+        return False
+    with SessionLocal() as s:
+        st = s.execute(select(ScrapingJob.status).where(ScrapingJob.id == jid)).scalar_one_or_none()
+    return st is not None and st != JobStatus.RUNNING
+
+
 def requeue_dead_letters(limit: int = 100, pular_documentos: bool = False) -> int:
     """Consome a q.dead e republica na fila original (novo ciclo de retries).
 
@@ -1692,6 +1720,8 @@ def requeue_dead_letters(limit: int = 100, pular_documentos: bool = False) -> in
         log.exception("RabbitMQ indisponivel para requeue")
         return 0
     requeued = 0
+    descartadas = 0
+    encerrados: dict = {}
     try:
         ch = conn.channel()
         for _ in range(limit):
@@ -1710,6 +1740,15 @@ def requeue_dead_letters(limit: int = 100, pular_documentos: bool = False) -> in
                     # o documento ja esta FAILED: refazer_falhas o recoloca numa tarefa nova
                     ch.basic_ack(delivery_tag=method.delivery_tag)
                     continue
+                jid = payload.get("job_id") if isinstance(payload, dict) else None
+                if jid and not payload.get("documento_id"):  # tarefa de pagina (nao de arquivo)
+                    if jid not in encerrados:
+                        encerrados[jid] = _job_encerrado(jid)
+                    if encerrados[jid]:
+                        # pagina de uma coleta que ja acabou: devolver so enche a fila de descoberta
+                        ch.basic_ack(delivery_tag=method.delivery_tag)
+                        descartadas += 1
+                        continue
                 if task_name in DEAD_REQUEUEABLE and isinstance(payload, dict):
                     celery.send_task(task_name, args=[payload])
                     ch.basic_ack(delivery_tag=method.delivery_tag)
@@ -1726,6 +1765,8 @@ def requeue_dead_letters(limit: int = 100, pular_documentos: bool = False) -> in
                 break
     finally:
         conn.close()
+    if descartadas:
+        log.info("Dead letters de coletas ja encerradas descartadas: %d", descartadas)
     return requeued
 
 
