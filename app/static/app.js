@@ -18,6 +18,19 @@ const fmtBytes = (n) => {
 const ROTULOS = { RUNNING: "Em andamento", COMPLETED: "Concluído", FAILED: "Falhou", CANCELLED: "Cancelado", SUCCESS: "Sucesso", PENDING: "Pendente", SEM_DADOS: "Sem dados", DESCARTADO: "Descartado" };
 const badge = (st) => `<span class="badge ${esc(st)}">${esc(ROTULOS[st] || st)}</span>`;
 // vazio: terminou, mas nao baixou nada -> vermelha (verde so quando entrou arquivo)
+// Resultado em numeros, sempre visivel: quantos entraram, quantos falharam, quantos faltam
+const chips = (baixados, falhas, semDados, total) => {
+  if (baixados == null) return "";
+  const feitos = baixados + falhas + (semDados || 0);
+  const faltam = Math.max(0, (total || 0) - feitos);
+  const c = (cls, txt) => `<span class="chip ${cls}">${txt}</span>`;
+  return `<div class="chips">` +
+    c(baixados ? "ok" : "zero", `✓ ${num(baixados)} baixado(s)`) +
+    c(falhas ? "ruim" : "zero", `✗ ${num(falhas)} falha(s)`) +
+    (semDados ? c("aviso", `∅ ${num(semDados)} sem dados`) : "") +
+    (faltam ? c("neutro", `… ${num(faltam)} ainda na fila`) : "") +
+    c("neutro", `${num(total || 0)} encontrado(s)`) + `</div>`;
+};
 const barra = (pct, feito, vazio = false) =>
   `<div class="barra-linha"><div class="bar"><div class="bar-fill${vazio ? " none" : feito ? " done" : ""}" style="width:${pct}%"></div></div><span class="bar-pct">${pct}%</span></div>`;
 
@@ -592,8 +605,8 @@ function desenhaJobs() {
             `<tr><td class="mono" title="${j.job_id}">${j.job_id.slice(0, 8)}…</td>` +
             `<td class="nowrap">${esc(j.secretaria)}</td><td class="nowrap">${badge(j.status)}</td>` +
             `<td>${j.pdfs_descobertos > 0 ? barra(Math.min(100, Math.round(((j.pdfs_baixados_sucesso + j.pdfs_falhas + (j.sem_dados || 0)) * 100) / j.pdfs_descobertos)), j.status === "COMPLETED", j.status === "COMPLETED" && j.pdfs_baixados_sucesso === 0) : "–"}</td>` +
-            `<td>${j.pdfs_descobertos}</td><td>${j.pdfs_baixados_sucesso}</td>` +
-            `<td>${j.pdfs_falhas}</td><td class="mono">${fmtDate(j.started_at)}</td>` +
+            `<td>${j.pdfs_descobertos}</td><td class="${j.pdfs_baixados_sucesso ? "n-ok" : "n-zero"}">${j.pdfs_baixados_sucesso}</td>` +
+            `<td class="${j.pdfs_falhas ? "n-ruim" : "n-zero"}">${j.pdfs_falhas}</td><td class="mono">${fmtDate(j.started_at)}</td>` +
             `<td class="nowrap">${
               j.status === "RUNNING"
                 ? `<button class="mini" data-cancel="${j.job_id}" title="Interrompe a tarefa (o que já foi baixado fica)">cancelar</button> `
@@ -1041,7 +1054,8 @@ async function loadProgressoTarefas() {
         const pct = feito && t.percentual == null ? 100 : t.percentual;
         return `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(t.fonte)}</b> <span class="hint">${esc(t.descricao)}</span></span>` +
           `<span class="nowrap">${badge(t.situacao)} ${fechar}</span></div>` +
-          `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}<div class="hint">${esc(texto)}</div></div>`;
+          `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}` +
+          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total)}<div class="hint">${esc(texto)}</div></div>`;
       })
       .join("");
     };
