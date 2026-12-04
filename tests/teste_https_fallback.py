@@ -63,4 +63,22 @@ try:
     check(False, "https que nao conecta deve levantar erro")
 except httpx.ConnectTimeout:
     check(True, "https que nao conecta levanta o erro (retry normal)")
+# arquivo .rar publicado com nome .zip (ex.: gasdopara.com.br) tambem e aceito
+class _CliRar(_Cli):
+    def stream(self, m, u):
+        return _Resp(b"Rar!\x1a\x07\x01\x00conteudo")
+
+
+tmp = io.BytesIO()
+size, first, trunc, sha = tasks._stream_https_se_preciso(_CliRar(http_ok=True), "https://x.pa.gov.br/e.zip", tmp)
+check(not trunc and size > 0, "rar com nome .zip e aceito")
+class _CliHtml(_Cli):
+    def stream(self, m, u):
+        return _Resp(b"<html>pagina de erro</html>")
+
+
+tmp = io.BytesIO()
+_s, _f, trunc, _h = tasks._stream_https_se_preciso(_CliHtml(http_ok=True), "https://x.pa.gov.br/e.zip", tmp)
+check(trunc, "pagina HTML continua recusada")
+
 raise SystemExit(1 if falhas else 0)

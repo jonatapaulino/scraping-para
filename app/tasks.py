@@ -43,10 +43,12 @@ log = logging.getLogger(__name__)
 SPOOL_MAX_BYTES = 64 * 1024 * 1024
 PDF_MAGIC = b"%PDF-"
 ZIP_MAGIC = b"PK"  # .zip e .xlsx (planilha) comecam assim
-_EXT_ARQUIVO = (".pdf", ".zip", ".xlsx", ".docx")
+RAR_MAGIC = b"Rar!"  # ha sites que publicam .rar com nome .zip
+_EXT_ARQUIVO = (".pdf", ".zip", ".xlsx", ".docx", ".rar")
 _TIPOS = {".pdf": "application/pdf", ".zip": "application/zip",
           ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          ".rar": "application/vnd.rar"}
 SKIP_SCHEMES = ("mailto:", "javascript:", "tel:", "#")
 
 # urllib3: falhas de rede sao tao transientes quanto as de download — sem
@@ -596,7 +598,7 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
             if len(first) < len(PDF_MAGIC):
                 first += chunk[: len(PDF_MAGIC) - len(first)]
                 if len(first) >= len(PDF_MAGIC) and not (
-                    first == PDF_MAGIC or first.startswith(ZIP_MAGIC)
+                    first == PDF_MAGIC or first.startswith(ZIP_MAGIC) or first.startswith(RAR_MAGIC[:5])
                 ):
                     truncated = True
                     break
