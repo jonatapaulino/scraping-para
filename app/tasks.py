@@ -1593,6 +1593,64 @@ def start_coleta_job(session, secretaria) -> ScrapingJob:
     return job
 
 
+def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str, cfg) -> None:
+    """Modo 'arquivos' de uma fonte de coleta: le a lista (JSON, paginada) e poe cada
+    arquivo citado (Drive / planilha do Google / arquivo do proprio portal) na fila de
+    download, como se um robo de PDFs o tivesse achado. Nao gera CSV."""
+    try:
+        urls = coleta.urls_de_arquivos(
+            coleta.buscar_linhas(cfg, pausa=config.DISCOVERY_DELAY_SECONDS), cfg.url
+        )
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        if 400 <= code < 500 and code not in (408, 429):
+            log.warning("Coleta %s: HTTP %d em %s", sigla, code, exc.request.url)
+            with SessionLocal() as s:
+                finish_task_unit(s, job_id)
+            return
+        raise
+    except ValueError as exc:  # caminho inexistente (JSONDecodeError sobe p/ retry)
+        if isinstance(exc, json.JSONDecodeError):
+            raise
+        log.warning("Coleta %s: %s", sigla, exc)
+        with SessionLocal() as s:
+            finish_task_unit(s, job_id)
+        return
+
+    novos = []
+    with SessionLocal() as s:
+        for u in urls:
+            u = normalize_url(u)
+            doc_id = s.execute(
+                pg_insert(Documento)
+                .values(secretaria_id=secretaria_id, job_id=job_id, url_origem=u,
+                        status_download=DownloadStatus.PENDING)
+                .on_conflict_do_nothing(index_elements=["url_origem"])
+                .returning(Documento.id)
+            ).scalar_one_or_none()
+            if doc_id is None:
+                continue  # ja temos (ou ja esta na fila): nao baixa de novo
+            _inc_pending(s, job_id)
+            novos.append((u, doc_id))
+        s.execute(
+            update(ScrapingJob).where(ScrapingJob.id == job_id)
+            .values(total_pdfs_encontrados=len(novos))
+        )
+        finish_task_unit(s, job_id)  # a propria leitura da lista terminou
+        s.commit()
+        for u, doc_id in novos:
+            _enqueue_compensate(
+                s, job_id,
+                lambda u=u, d=doc_id: _enqueue_download(u, job_id, secretaria_id, d),
+                lambda u=u: s.execute(
+                    update(Documento).where(Documento.url_origem == u)
+                    .values(status_download=DownloadStatus.FAILED,
+                            erro="Não consegui pôr na fila de download")
+                ),
+            )
+    log.info("Coleta %s: %d arquivos na lista, %d novos", sigla, len(urls), len(novos))
+
+
 @celery.task(
     base=DeadLetterTask,
     bind=True,
@@ -1622,6 +1680,9 @@ def coletar_fonte(self, payload: dict):
             update(ScrapingJob).where(ScrapingJob.id == job_id).values(total_pdfs_encontrados=1)
         )
         s.commit()
+
+    if cfg.modo == "arquivos":
+        return _coleta_de_arquivos(job_id, secretaria_id, sigla, cfg)
 
     agora = datetime.now(timezone.utc)
     url_origem = f"coleta://{sigla}/{job_id}"
