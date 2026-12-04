@@ -17,8 +17,9 @@ const fmtBytes = (n) => {
 };
 const ROTULOS = { RUNNING: "Em andamento", COMPLETED: "Concluído", FAILED: "Falhou", CANCELLED: "Cancelado", SUCCESS: "Sucesso", PENDING: "Pendente", SEM_DADOS: "Sem dados", DESCARTADO: "Descartado" };
 const badge = (st) => `<span class="badge ${esc(st)}">${esc(ROTULOS[st] || st)}</span>`;
-const barra = (pct, feito) =>
-  `<div class="barra-linha"><div class="bar"><div class="bar-fill${feito ? " done" : ""}" style="width:${pct}%"></div></div><span class="bar-pct">${pct}%</span></div>`;
+// vazio: terminou, mas nao baixou nada -> vermelha (verde so quando entrou arquivo)
+const barra = (pct, feito, vazio = false) =>
+  `<div class="barra-linha"><div class="bar"><div class="bar-fill${vazio ? " none" : feito ? " done" : ""}" style="width:${pct}%"></div></div><span class="bar-pct">${pct}%</span></div>`;
 
 async function api(path, opts) {
   const r = await fetch(API + path, opts);
@@ -590,7 +591,7 @@ function desenhaJobs() {
           (j) =>
             `<tr><td class="mono" title="${j.job_id}">${j.job_id.slice(0, 8)}…</td>` +
             `<td class="nowrap">${esc(j.secretaria)}</td><td class="nowrap">${badge(j.status)}</td>` +
-            `<td>${j.pdfs_descobertos > 0 ? barra(Math.min(100, Math.round(((j.pdfs_baixados_sucesso + j.pdfs_falhas + (j.sem_dados || 0)) * 100) / j.pdfs_descobertos)), j.status === "COMPLETED") : "–"}</td>` +
+            `<td>${j.pdfs_descobertos > 0 ? barra(Math.min(100, Math.round(((j.pdfs_baixados_sucesso + j.pdfs_falhas + (j.sem_dados || 0)) * 100) / j.pdfs_descobertos)), j.status === "COMPLETED", j.status === "COMPLETED" && j.pdfs_baixados_sucesso === 0) : "–"}</td>` +
             `<td>${j.pdfs_descobertos}</td><td>${j.pdfs_baixados_sucesso}</td>` +
             `<td>${j.pdfs_falhas}</td><td class="mono">${fmtDate(j.started_at)}</td>` +
             `<td class="nowrap">${
@@ -1024,10 +1025,13 @@ async function loadProgressoTarefas() {
       .map((t) => {
         const feito = t.situacao === "COMPLETED";
         const falhou = t.situacao === "FAILED";
+        const vazio = feito && t.baixados === 0;  // concluida sem baixar nenhum arquivo
         const falhas = (t.falhas ? ` · ${t.falhas} falha(s)` : "") + (t.sem_dados ? ` · ${t.sem_dados} sem dados` : "");
         const quando = fmtHora(t.concluida_em);
         const texto = feito
-          ? `✓ Download concluído${quando ? " em " + quando : ""} — ${t.texto}${falhas}`
+          ? vazio
+            ? `✗ Concluída, mas nenhum arquivo foi baixado${quando ? " em " + quando : ""} — ${t.texto}${falhas}`
+            : `✓ Download concluído${quando ? " em " + quando : ""} — ${t.texto}${falhas}`
           : falhou
             ? `✗ Interrompida${quando ? " em " + quando : ""} — ${t.texto}${falhas}`
             : `${t.texto}${falhas}`;
@@ -1037,7 +1041,7 @@ async function loadProgressoTarefas() {
         const pct = feito && t.percentual == null ? 100 : t.percentual;
         return `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(t.fonte)}</b> <span class="hint">${esc(t.descricao)}</span></span>` +
           `<span class="nowrap">${badge(t.situacao)} ${fechar}</span></div>` +
-          `${pct == null ? "" : barra(Number(pct) || 0, feito)}<div class="hint">${esc(texto)}</div></div>`;
+          `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}<div class="hint">${esc(texto)}</div></div>`;
       })
       .join("");
     };

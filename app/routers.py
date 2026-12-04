@@ -1103,6 +1103,7 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             "concluidos": feitos,
             "falhas": falhas,
             "sem_dados": sem_dados,
+            "baixados": ok,  # a barra fica vermelha se a tarefa terminou sem baixar nada
             "total": total,
             "detalhes": [],
             "iniciada_em": job.started_at.isoformat() if job.started_at else None,
@@ -1114,7 +1115,7 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             sub = json.loads(job.progresso_json or "{}").get("subpasta")
             t["descricao"] = f"pasta {sub}" if sub else "todos os arquivos"
             t.update(concluidos=pd["feitos"], total=pd["total"], percentual=pd["percentual"],
-                     texto=pd["texto"], falhas=0)
+                     texto=pd["texto"], falhas=0, baixados=None)
         elif job.tipo == "refazer":
             t["fonte"] = _DATASET_PT["refazer"]
             t["descricao"] = f"{total} item(ns) com falha tentados de novo"
