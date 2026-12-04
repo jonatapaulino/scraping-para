@@ -207,6 +207,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .bar.big { height: 22px; margin: 6px 0 12px; }
 .bar-fill { height: 100%; background: var(--accent); transition: width .6s ease; }
 .bar-fill.done { background: var(--green); }
+.bar-fill.none { background: var(--red); }
 .bar-txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--text); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .prog-resumo { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
 .prog-ano { display: grid; grid-template-columns: 56px 1fr 130px; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
