@@ -1,10 +1,15 @@
 """Coleta generica de dados de qualquer site, configurada pelo painel (sem codigo).
 
-Dois modos:
+Tres modos:
 - ``json``: a URL devolve JSON (API) — a lista de registros e achada sozinha
   ou apontada por ``caminho`` (ex.: ``dados.itens``).
 - ``tabela_html``: a pagina tem uma <table> — vira linhas/colunas (a tabela
   com mais linhas, ou a escolhida por ``caminho`` = seletor CSS).
+
+- ``arquivos``: como ``json``, mas em vez de gerar CSV baixa os arquivos citados
+  em cada registro: link do Google Drive / planilha do Google, ou, quando o
+  registro nao traz link, o arquivo guardado pelo proprio portal
+  (``/files/DOC-<id>``). Ver ``urls_de_arquivos``.
 
 Paginacao: ponha ``{page}`` na URL (ex.: ``https://x/api?pagina={page}``);
 a coleta anda pagina a pagina ate vir vazia/repetida ou chegar em ``max_paginas``.
@@ -27,7 +32,7 @@ from app import http_client
 
 class ColetaConfig(BaseModel):
     url: str = Field(max_length=2000)
-    modo: Literal["json", "tabela_html"] = "json"
+    modo: Literal["json", "tabela_html", "arquivos"] = "json"
     # json: caminho ate a lista ("dados.itens"; vazio = autodetecta)
     # tabela_html: seletor CSS da tabela (vazio = a tabela com mais linhas)
     caminho: str = Field(default="", max_length=255)
@@ -197,6 +202,35 @@ def _checa_requisicao(request) -> None:
     checa_destino(str(request.url))  # roda tambem a cada redirecionamento
 
 
+def urls_de_arquivos(linhas, url_base: str) -> list[str]:
+    """URLs de download dos arquivos citados nos registros de uma lista (modo ``arquivos``).
+
+    - ``link`` do Google Drive ou do Google Sheets -> link de download direto,
+      com o nome do documento;
+    - registro SEM link e com ``id`` -> ``<site da lista>/files/DOC-<id>``
+      (arquivo guardado no proprio portal; se nao existir, o download falha
+      com o motivo e aparece em Falhas);
+    - qualquer outro link (pagina de outro orgao, site que bloqueia robos) fica
+      de fora: nao e um arquivo que este modo saiba pegar.
+    Sem repeticao, na ordem em que aparecem."""
+    from app import spa_js
+
+    p = urlparse(url_base)
+    origem = f"{p.scheme}://{p.netloc}"
+    vistas: dict[str, str] = {}  # sem o nome na query -> url (o mesmo arquivo vem com rotulos diferentes)
+    for r in linhas:
+        link = str(r.get("link") or "").strip()
+        if link:
+            u = spa_js.link_google(link, str(r.get("nome") or "").strip())
+        elif r.get("id") not in (None, ""):
+            u = f"{origem}/files/DOC-{r['id']}"
+        else:
+            u = None
+        if u:
+            vistas.setdefault(u.split("&nome=")[0], u)
+    return list(vistas.values())
+
+
 def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
     checa_destino(url)
     if cfg.modo == "tabela_html" and cfg.renderizar:
@@ -205,7 +239,7 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
         c.headers.update(_cabecalhos(cfg))
         resp = c.get(url)
         resp.raise_for_status()
-        if cfg.modo == "json":
+        if cfg.modo in ("json", "arquivos"):
             return linhas_json(resp.json(), cfg.caminho)
         return linhas_tabela(resp.text, cfg.caminho, str(resp.url))
 
