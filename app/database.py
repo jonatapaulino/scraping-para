@@ -24,7 +24,11 @@ _ADDITIVE_COLUMNS = {
         ("agenda_hora", "VARCHAR(5) DEFAULT '06:00'"),
         ("agendada_em", "TIMESTAMP WITH TIME ZONE"),
     ],
-    "scraping_job": [("tipo", "VARCHAR(32) DEFAULT 'crawl'"), ("progresso_json", "TEXT")],
+    "scraping_job": [
+        ("tipo", "VARCHAR(32) DEFAULT 'crawl'"),
+        ("progresso_json", "TEXT"),
+        ("ja_existiam", "INTEGER DEFAULT 0"),
+    ],
     "documento": [("downloaded_at", "TIMESTAMP WITH TIME ZONE"), ("erro", "TEXT")],
 }
 

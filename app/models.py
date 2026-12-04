@@ -74,6 +74,9 @@ class ScrapingJob(Base):
     # 'crawl' = raspagem de paginas; 'folha' = coleta na API da transparencia
     tipo: Mapped[str] = mapped_column(String(32), default="crawl")
     total_pdfs_encontrados: Mapped[int] = mapped_column(Integer, default=0)
+    # arquivos achados que JA estavam guardados por uma tarefa anterior (nao baixa de novo):
+    # o painel mostra "N ja existiam" em vez de parecer que nada foi coletado
+    ja_existiam: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # tarefas que nao sao feitas de documentos (ex.: envio ao Google Drive):
     # andamento em JSON ({"feitos", "total", "bytes", ...}) para o painel
     progresso_json: Mapped[str | None] = mapped_column(Text, nullable=True)

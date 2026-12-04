@@ -19,7 +19,7 @@ const ROTULOS = { RUNNING: "Em andamento", COMPLETED: "Concluído", FAILED: "Fal
 const badge = (st) => `<span class="badge ${esc(st)}">${esc(ROTULOS[st] || st)}</span>`;
 // vazio: terminou, mas nao baixou nada -> vermelha (verde so quando entrou arquivo)
 // Resultado em numeros, sempre visivel: quantos entraram, quantos falharam, quantos faltam
-const chips = (baixados, falhas, semDados, total) => {
+const chips = (baixados, falhas, semDados, total, jaExistiam = 0) => {
   if (baixados == null) return "";
   const feitos = baixados + falhas + (semDados || 0);
   const faltam = Math.max(0, (total || 0) - feitos);
@@ -28,6 +28,7 @@ const chips = (baixados, falhas, semDados, total) => {
     c(baixados ? "ok" : "zero", `✓ ${num(baixados)} baixado(s)`) +
     c(falhas ? "ruim" : "zero", `✗ ${num(falhas)} falha(s)`) +
     (semDados ? c("aviso", `∅ ${num(semDados)} sem dados`) : "") +
+    (jaExistiam ? c("aviso", `↺ ${num(jaExistiam)} já existiam (não baixou de novo)`) : "") +
     (faltam ? c("neutro", `… ${num(faltam)} ainda na fila`) : "") +
     c("neutro", `${num(total || 0)} encontrado(s)`) + `</div>`;
 };
@@ -315,7 +316,8 @@ function desenhaSecretarias() {
             }</td>` +
             `<td class="c nowrap">${s.tipo === "crawl" ? `${rotuloProfundidade(s.max_depth)} <button class="mini" data-depth-id="${s.id}" data-depth="${s.max_depth ?? ""}" title="Editar profundidade">✎</button>` : '<span class="muted">—</span>'}</td>` +
             `<td class="c nowrap">${
-              s.tipo === "coleta" ? "CSV" : s.tipo !== "crawl" ? '<span class="muted">—</span>' :
+              s.tipo === "coleta" ? (s.coleta?.modo === "arquivos" ? "arquivos"
+                : `CSV <span class="tag-perm" title="Esta fonte só gera uma planilha CSV com a lista; NÃO baixa os arquivos que a lista cita. Para baixar arquivos (Drive, PDFs), use o tipo 'Lista de arquivos' em ✎ config.">(não baixa arquivos)</span>`) : s.tipo !== "crawl" ? '<span class="muted">—</span>' :
               `${s.pdf_filtro === null ? "padrão" : s.pdf_filtro === "" ? "todos" : `<code title="${esc(s.pdf_filtro)}">regex</code>`} <button class="mini" data-filtro-id="${esc(s.id)}" data-filtro="${esc(s.pdf_filtro ?? "")}" data-filtro-null="${s.pdf_filtro === null}" title="Editar filtro de PDFs">✎</button>`
             }</td>` +
             `<td class="nowrap">${
@@ -1038,7 +1040,7 @@ async function loadProgressoTarefas() {
       .map((t) => {
         const feito = t.situacao === "COMPLETED";
         const falhou = t.situacao === "FAILED";
-        const vazio = feito && t.baixados === 0;  // concluida sem baixar nenhum arquivo
+        const vazio = feito && t.baixados === 0 && !t.ja_existiam;  // concluida sem baixar nem achar nada guardado
         const falhas = (t.falhas ? ` · ${t.falhas} falha(s)` : "") + (t.sem_dados ? ` · ${t.sem_dados} sem dados` : "");
         const quando = fmtHora(t.concluida_em);
         const texto = feito
@@ -1055,7 +1057,7 @@ async function loadProgressoTarefas() {
         return `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(t.fonte)}</b> <span class="hint">${esc(t.descricao)}</span></span>` +
           `<span class="nowrap">${badge(t.situacao)} ${fechar}</span></div>` +
           `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}` +
-          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total)}<div class="hint">${esc(texto)}</div></div>`;
+          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total, t.ja_existiam || 0)}<div class="hint">${esc(texto)}</div></div>`;
       })
       .join("");
     };

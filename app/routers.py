@@ -1103,6 +1103,7 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             "concluidos": feitos,
             "falhas": falhas,
             "sem_dados": sem_dados,
+            "ja_existiam": job.ja_existiam or 0,
             "baixados": ok,  # a barra fica vermelha se a tarefa terminou sem baixar nada
             "total": total,
             "detalhes": [],
