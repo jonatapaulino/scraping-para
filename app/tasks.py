@@ -689,6 +689,15 @@ def _publica_arquivo(tmp, path: str, size: int, content_type: str) -> None:
 # ---------- tasks ----------
 
 
+def _de_outra_tarefa(session, url: str, job_id: uuid.UUID) -> bool:
+    """True se o documento ja existia por uma tarefa ANTERIOR (nao conta o que a
+    propria tarefa acabou de achar numa outra pagina)."""
+    outro = session.execute(
+        select(Documento.job_id).where(Documento.url_origem == url)
+    ).scalar_one_or_none()
+    return outro is not None and outro != job_id
+
+
 @celery.task(
     base=DeadLetterTask,
     bind=True,
@@ -729,6 +738,7 @@ def discover_page(self, payload: dict):
     docs += [normalize_url(u) for u in spa_js.documentos_do_drive(url, html)]
 
     doc_payloads, page_payloads = [], []
+    ja_existiam = 0
     with SessionLocal() as s:
         for doc_url in docs:
             doc_id = s.execute(
@@ -753,9 +763,16 @@ def discover_page(self, payload: dict):
                     .returning(Documento.id)
                 ).scalar_one_or_none()
             if doc_id is None:
+                if _de_outra_tarefa(s, doc_url, job_id):
+                    ja_existiam += 1
                 continue
             _inc_pending(s, job_id)
             doc_payloads.append((doc_url, doc_id))
+        if ja_existiam:
+            s.execute(
+                update(ScrapingJob).where(ScrapingJob.id == job_id)
+                .values(ja_existiam=ScrapingJob.ja_existiam + ja_existiam)
+            )
 
         if doc_payloads:
             s.execute(
@@ -1617,7 +1634,7 @@ def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str,
             finish_task_unit(s, job_id)
         return
 
-    novos = []
+    novos, ja = [], 0
     with SessionLocal() as s:
         for u in urls:
             u = normalize_url(u)
@@ -1629,12 +1646,14 @@ def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str,
                 .returning(Documento.id)
             ).scalar_one_or_none()
             if doc_id is None:
+                if _de_outra_tarefa(s, u, job_id):
+                    ja += 1
                 continue  # ja temos (ou ja esta na fila): nao baixa de novo
             _inc_pending(s, job_id)
             novos.append((u, doc_id))
         s.execute(
             update(ScrapingJob).where(ScrapingJob.id == job_id)
-            .values(total_pdfs_encontrados=len(novos))
+            .values(total_pdfs_encontrados=len(novos), ja_existiam=ja)
         )
         finish_task_unit(s, job_id)  # a propria leitura da lista terminou
         s.commit()

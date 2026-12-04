@@ -80,5 +80,7 @@ tasks._coleta_de_arquivos(j2_id, sec_id, "LISTA_T", cfg)
 with SessionLocal() as s:
     check(not enfileirados, "segunda rodada nao enfileira de novo")
     check(s.get(ScrapingJob, j2_id).status == "COMPLETED", "job sem novidade termina sozinho")
+    check(s.get(ScrapingJob, j2_id).ja_existiam == 5, "conta os 5 que ja existiam (painel: '5 ja existiam')")
+    check(s.get(ScrapingJob, job_id).ja_existiam == 0, "a 1a rodada nao tinha nada pre-existente")
 
 raise SystemExit(1 if falhas else 0)

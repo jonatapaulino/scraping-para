@@ -268,3 +268,14 @@ td input[type="checkbox"], td input[type="time"] { vertical-align: middle; }
 #rel-cobertura th, #rel-cobertura td { padding: 6px 7px; }
 #rel-cobertura td { font-size: 12.5px; }
 #rel-cobertura td.mono { max-width: none; }
+
+/* resultado da tarefa em numeros, sempre visivel */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.chip { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--border); color: var(--text); }
+.chip.ok { background: #3fb95033; border-color: var(--green); }
+.chip.ruim { background: #f8514933; border-color: var(--red); color: var(--red); }
+.chip.aviso { background: #d2992233; border-color: #d29922; }
+.chip.zero, .chip.neutro { opacity: .75; }
+.n-ok { color: var(--green); font-weight: 600; }
+.n-ruim { color: var(--red); font-weight: 600; }
+.n-zero { opacity: .55; }
