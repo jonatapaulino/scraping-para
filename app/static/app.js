@@ -1106,6 +1106,39 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && $("autorefresh").checked) refreshAll();
 });
 
+// ---------- Atualização automática dos dados abertos ----------
+// carrega UMA vez (nao em refreshAll: apagaria as marcacoes em andamento)
+async function loadAuto() {
+  try {
+    const c = await api("/dados-automaticos");
+    $("auto-freq").value = c.frequencia;
+    $("auto-hora").value = c.hora;
+    $("auto-ativa").checked = !!c.ativa;
+    const marcados = new Set(c.datasets);
+    $("auto-lista").innerHTML = c.disponiveis.map((d) =>
+      `<label style="display:block"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> ${esc(d.nome)}</label>`
+    ).join("");
+    const freq = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" }[c.frequencia];
+    $("auto-estado").textContent = c.ativa
+      ? `Ativo: ${c.datasets.length} dado(s) atualizados ${freq}, às ${c.hora} (Belém).`
+      : "Desativado: nenhum dado se atualiza sozinho. Marque o que quer, salve e ligue “Atualizar sozinho”.";
+  } catch (e) {
+    $("auto-estado").textContent = "Não consegui consultar a atualização automática agora.";
+  }
+}
+$("auto-todos").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = true; }));
+$("auto-nenhum").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = false; }));
+$("auto-salvar").addEventListener("click", async () => {
+  const datasets = [...document.querySelectorAll(".auto-ck:checked")].map((c) => c.value);
+  try {
+    await api("/dados-automaticos", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ datasets, frequencia: $("auto-freq").value, hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
+    toast("Atualização automática salva");
+    loadAuto();
+  } catch (e) { toast(e.message, true); }
+});
+loadAuto();
+
 // ---------- Aviso por e-mail de arquivos novos ----------
 // carrega UMA vez (nao em refreshAll: apagaria o que a pessoa esta digitando)
 async function loadAviso() {

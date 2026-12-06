@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import coleta, config, notificacoes, storage, transparencia
+from app import auto_dados, coleta, config, notificacoes, storage, transparencia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -648,6 +648,35 @@ def descartar_paginas():
 
 
 # ---------- Google Drive: conectar a conta e enviar ----------
+
+
+class DadosAutoIn(BaseModel):
+    ativa: Optional[bool] = None
+    datasets: Optional[list[str]] = None
+    frequencia: Optional[str] = None
+    hora: Optional[str] = None
+
+
+def _dados_auto_out() -> dict:
+    cfg = auto_dados.carregar()
+    return {**cfg, "disponiveis": [
+        {"slug": s, "nome": _DATASET_PT.get(s) or s.replace("_", " "), "granularidade": spec.granularity}
+        for s, spec in transparencia.DATASETS.items()
+    ]}
+
+
+@router.get("/dados-automaticos")
+def dados_auto_estado():
+    return _dados_auto_out()
+
+
+@router.put("/dados-automaticos")
+def dados_auto_salvar(req: DadosAutoIn):
+    try:
+        auto_dados.salvar(req.model_dump(exclude_none=True), set(transparencia.DATASETS))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return _dados_auto_out()
 
 
 class NotificacaoIn(BaseModel):

@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError as SAOperationalError
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
-from app import broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
+from app import auto_dados, broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
 from app.celery_app import celery
 from app.database import SessionLocal, init_db
 from app.models import (
@@ -1234,6 +1234,33 @@ def avisar_novos():
         s.commit()
         log.info("Aviso enviado: %d arquivo(s) de %s", len(ids), ", ".join(g["fonte"] for g in grupos))
         return f"avisou {len(ids)}"
+
+
+@celery.task
+def dispatch_dados_painel():
+    """Beat (5 min): atualizacao automatica dos dados abertos marcada no painel.
+    Poe os dados escolhidos na fila de coletas (uma por vez); quem ja esta na fila
+    nao entra de novo."""
+    cfg = auto_dados.carregar()
+    agora = datetime.now(timezone.utc)
+    if not auto_dados.vence(cfg, agora):
+        return "nao e a hora"
+    auto_dados.marcar_execucao(agora)  # antes de enfileirar: nunca dispara duas vezes
+    n = 0
+    with SessionLocal() as s:
+        na_fila = set(s.execute(
+            select(ColetaFila.dataset).where(ColetaFila.status.in_(("AGUARDANDO", "RODANDO")))
+        ).scalars())
+        for slug in cfg["datasets"]:
+            spec = transparencia.DATASETS.get(slug)
+            if spec is None or slug in na_fila:
+                continue
+            ai, mi, af, mf = auto_dados.periodo(spec.granularity, agora)
+            s.add(ColetaFila(dataset=slug, ano_ini=ai, mes_ini=mi, ano_fim=af, mes_fim=mf, force=True))
+            n += 1
+        s.commit()
+    log.info("Atualizacao automatica: %d dado(s) na fila", n)
+    return n
 
 
 @celery.task
