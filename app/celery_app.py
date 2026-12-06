@@ -53,6 +53,7 @@ celery.conf.update(
         "app.tasks.dispatch_agendadas": {"queue": config.Q_CONTROL},
         "app.tasks.avancar_fila": {"queue": config.Q_CONTROL},
         "app.tasks.avisar_novos": {"queue": config.Q_CONTROL},
+        "app.tasks.dispatch_dados_painel": {"queue": config.Q_CONTROL},
     },
     # sem backend de resultados: sem isso o Beat agenda 'celery.backend_cleanup'
     # na fila padrao 'celery', que nenhum worker consome (mensagem fica presa)
@@ -113,6 +114,12 @@ def _beat_schedule() -> dict:
     # aviso por e-mail dos arquivos novos (so age se ativado no painel)
     schedule["avisar-novos"] = {
         "task": "app.tasks.avisar_novos",
+        "schedule": crontab(minute="*/5"),
+        "options": {"expires": 280},
+    }
+    # atualizacao automatica dos dados abertos escolhida no painel
+    schedule["dados-do-painel"] = {
+        "task": "app.tasks.dispatch_dados_painel",
         "schedule": crontab(minute="*/5"),
         "options": {"expires": 280},
     }
