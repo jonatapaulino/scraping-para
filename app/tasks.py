@@ -23,7 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError as SAOperationalError
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
-from app import broker, coleta, config, drive, http_client, spa_js, storage, transparencia
+from app import broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
 from app.celery_app import celery
 from app.database import SessionLocal, init_db
 from app.models import (
@@ -1174,6 +1174,66 @@ def avancar_fila():
             s.commit()
             log.info("Fila: item %d (%s) iniciado — job %s", prox.id, prox.dataset, job.id)
             return f"iniciado {prox.dataset}"
+
+
+def marcar_como_avisados(session) -> int:
+    """Ao ativar o aviso, o que ja foi coletado NAO entra no e-mail: so o que chegar depois."""
+    r = session.execute(
+        update(Documento)
+        .where(Documento.status_download == DownloadStatus.SUCCESS, Documento.notificado_em.is_(None))
+        .values(notificado_em=datetime.now(timezone.utc))
+    )
+    session.commit()
+    return r.rowcount or 0
+
+
+def novos_para_avisar(session, limite_lista: int = notificacoes.MAX_LISTA) -> tuple[list[dict], list[uuid.UUID]]:
+    """Arquivos baixados e ainda nao avisados, de coletas ja encerradas (um aviso por
+    coleta, nao um por arquivo). -> (grupos por fonte, ids de TODOS os incluidos)."""
+    linhas = session.execute(
+        select(Documento.id, Documento.minio_path, Documento.url_origem, Documento.tamanho_bytes, Secretaria.sigla)
+        .join(Secretaria, Secretaria.id == Documento.secretaria_id)
+        .join(ScrapingJob, ScrapingJob.id == Documento.job_id)
+        .where(
+            Documento.status_download == DownloadStatus.SUCCESS,
+            Documento.notificado_em.is_(None),
+            ScrapingJob.status != JobStatus.RUNNING,
+        )
+        .order_by(Secretaria.sigla, Documento.downloaded_at, Documento.url_origem)
+    ).all()
+    grupos: dict[str, dict] = {}
+    for did, caminho, url, tam, sigla in linhas:
+        g = grupos.setdefault(sigla, {"fonte": sigla, "itens": [], "total": 0})
+        g["total"] += 1
+        if len(g["itens"]) < limite_lista:
+            nome = (caminho or url or "").rstrip("/").rsplit("/", 1)[-1] or str(did)
+            g["itens"].append({"id": did, "nome": nome, "bytes": tam})
+    return list(grupos.values()), [linha[0] for linha in linhas]
+
+
+@celery.task
+def avisar_novos():
+    """Beat (5 min): manda UM e-mail com os arquivos novos (so se ativado no painel).
+    Se o envio falhar, nada e marcado e a proxima rodada tenta de novo."""
+    cfg = notificacoes.carregar()
+    if not cfg["ativa"] or not cfg["destinatarios"] or not cfg["smtp_host"]:
+        return "desativado"
+    with SessionLocal() as s:
+        grupos, ids = novos_para_avisar(s)
+        if not ids:
+            return "nada novo"
+        assunto, texto, html = notificacoes.montar(grupos, cfg["url_painel"])
+        try:
+            notificacoes.enviar(cfg, assunto, texto, html)
+        except Exception:
+            log.exception("Aviso por e-mail falhou (tenta de novo em 5 min)")
+            return "falhou"
+        agora = datetime.now(timezone.utc)
+        for i in range(0, len(ids), 5000):
+            s.execute(update(Documento).where(Documento.id.in_(ids[i:i + 5000])).values(notificado_em=agora))
+        s.commit()
+        log.info("Aviso enviado: %d arquivo(s) de %s", len(ids), ", ".join(g["fonte"] for g in grupos))
+        return f"avisou {len(ids)}"
 
 
 @celery.task

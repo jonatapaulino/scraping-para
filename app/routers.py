@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import coleta, config, storage, transparencia
+from app import coleta, config, notificacoes, storage, transparencia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -40,7 +40,7 @@ from app.schemas import (
 from app.tasks import (
     ERROS_PERMANENTES, avancar_fila, descartar_falhas, descartar_paginas_fila_erros,
     desconectar_drive, drive_conectado, pasta_drive_do_link, salvar_conexao_drive, start_envio_drive,
-    fonte_do_documento, refazer_falhas,
+    fonte_do_documento, marcar_como_avisados, refazer_falhas,
     requeue_dead_letters, start_coleta_job, start_dataset_job, start_job_for_secretaria,
 )
 
@@ -648,6 +648,47 @@ def descartar_paginas():
 
 
 # ---------- Google Drive: conectar a conta e enviar ----------
+
+
+class NotificacaoIn(BaseModel):
+    ativa: Optional[bool] = None
+    destinatarios: Optional[str] = None  # "a@x.com, b@y.com"
+    smtp_host: Optional[str] = None
+    smtp_porta: Optional[int] = None
+    smtp_usuario: Optional[str] = None
+    smtp_senha: Optional[str] = None  # vazio = mantem a atual
+    remetente: Optional[str] = None
+    url_painel: Optional[str] = None
+
+
+@router.get("/notificacoes")
+def notificacoes_estado():
+    return notificacoes.publico(notificacoes.carregar())
+
+
+@router.put("/notificacoes")
+def notificacoes_salvar(req: NotificacaoIn, s: Session = Depends(get_session)):
+    antes = notificacoes.carregar()["ativa"]
+    try:
+        novo = notificacoes.salvar(req.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if novo["ativa"] and not antes:
+        marcar_como_avisados(s)  # so o que chegar de agora em diante
+    return notificacoes.publico(novo)
+
+
+@router.post("/notificacoes/testar")
+def notificacoes_testar():
+    cfg = notificacoes.carregar()
+    if not cfg["destinatarios"] or not cfg["smtp_host"]:
+        raise HTTPException(400, "Preencha os destinatários e o servidor de e-mail e salve primeiro")
+    try:
+        notificacoes.enviar(cfg, "Teste do aviso de arquivos novos",
+                            "Se você recebeu este e-mail, o aviso de arquivos novos está funcionando.")
+    except Exception as exc:
+        raise HTTPException(502, f"Não consegui enviar: {exc}")
+    return {"enviado_para": cfg["destinatarios"]}
 
 
 class DriveToken(BaseModel):
