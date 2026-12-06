@@ -1106,6 +1106,53 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && $("autorefresh").checked) refreshAll();
 });
 
+// ---------- Aviso por e-mail de arquivos novos ----------
+// carrega UMA vez (nao em refreshAll: apagaria o que a pessoa esta digitando)
+async function loadAviso() {
+  try {
+    const c = await api("/notificacoes");
+    $("aviso-dest").value = (c.destinatarios || []).join(", ");
+    $("aviso-url").value = c.url_painel || "";
+    $("aviso-host").value = c.smtp_host || "";
+    $("aviso-porta").value = c.smtp_porta || 587;
+    $("aviso-user").value = c.smtp_usuario || "";
+    $("aviso-rem").value = c.remetente || "";
+    $("aviso-senha").value = "";
+    $("aviso-ativa").checked = !!c.ativa;
+    $("aviso-estado").textContent = c.ativa
+      ? `Ativo: ${c.destinatarios.length} destinatário(s) recebem um e-mail a cada coleta com arquivos novos.`
+      : "Desativado: ninguém recebe aviso. Preencha, salve e marque “Avisar”.";
+    if (!c.smtp_host) $("aviso-smtp").open = true;
+  } catch (e) {
+    $("aviso-estado").textContent = "Não consegui consultar o aviso agora.";
+  }
+}
+function dadosAviso() {
+  return {
+    destinatarios: $("aviso-dest").value, url_painel: $("aviso-url").value,
+    smtp_host: $("aviso-host").value, smtp_porta: Number($("aviso-porta").value) || null,
+    smtp_usuario: $("aviso-user").value, smtp_senha: $("aviso-senha").value,
+    remetente: $("aviso-rem").value, ativa: $("aviso-ativa").checked,
+  };
+}
+$("aviso-salvar").addEventListener("click", async () => {
+  try {
+    await api("/notificacoes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dadosAviso()) });
+    toast("Aviso salvo");
+    loadAviso();
+  } catch (e) { toast(e.message, true); }
+});
+$("aviso-testar").addEventListener("click", async () => {
+  $("aviso-testar").disabled = true;
+  try {
+    await api("/notificacoes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dadosAviso()) });
+    const r = await api("/notificacoes/testar", { method: "POST" });
+    toast("E-mail de teste enviado para " + r.enviado_para.join(", "));
+  } catch (e) { toast(e.message, true); }
+  finally { $("aviso-testar").disabled = false; loadAviso(); }
+});
+loadAviso();
+
 // ---------- Google Drive: enviar os arquivos guardados ----------
 let driveVistoEm = 0;
 async function loadDrive(forcar) {

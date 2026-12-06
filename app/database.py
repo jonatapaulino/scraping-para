@@ -29,7 +29,8 @@ _ADDITIVE_COLUMNS = {
         ("progresso_json", "TEXT"),
         ("ja_existiam", "INTEGER DEFAULT 0"),
     ],
-    "documento": [("downloaded_at", "TIMESTAMP WITH TIME ZONE"), ("erro", "TEXT")],
+    "documento": [("downloaded_at", "TIMESTAMP WITH TIME ZONE"), ("erro", "TEXT"),
+                  ("notificado_em", "TIMESTAMP WITH TIME ZONE")],
 }
 
 

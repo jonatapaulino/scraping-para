@@ -108,6 +108,8 @@ class Documento(Base):
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # motivo da falha, em portugues, para o painel ("Link quebrado (HTTP 404)"...)
     erro: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # quando entrou num e-mail de aviso (None = ainda nao avisado)
+    notificado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     secretaria: Mapped[Secretaria] = relationship(back_populates="documentos")
     job: Mapped[ScrapingJob] = relationship(back_populates="documentos")
