@@ -1,5 +1,7 @@
 """Tarefa concluida nao pode aparecer em 99%: o 'encontrado' que nao virou documento
 (ja existia em outra tarefa) nao conta como trabalho faltando."""
+from datetime import datetime, timezone
+
 from app import routers
 from app.database import SessionLocal, init_db
 from app.models import Documento, DownloadStatus, JobStatus, ScrapingJob, Secretaria
@@ -18,7 +20,8 @@ with SessionLocal() as s:
     sec = Secretaria(sigla="BARRA_T", url_base="https://x.pa.gov.br")
     s.add(sec)
     s.flush()
-    fim = ScrapingJob(secretaria_id=sec.id, status=JobStatus.COMPLETED, tipo="bens_moveis", total_pdfs_encontrados=3)
+    fim = ScrapingJob(secretaria_id=sec.id, status=JobStatus.COMPLETED, tipo="bens_moveis", total_pdfs_encontrados=3,
+                      completed_at=datetime.now(timezone.utc))
     andando = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING, tipo="bens_moveis", total_pdfs_encontrados=3)
     s.add_all([fim, andando])
     s.flush()
