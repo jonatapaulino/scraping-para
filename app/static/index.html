@@ -237,6 +237,31 @@
     <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
   </section>
 
+  <section class="panel" id="auto-box">
+    <h2>🔄 Atualização automática dos dados abertos</h2>
+    <p class="hint" id="auto-estado">verificando…</p>
+    <div class="start-form">
+      <label>Com que frequência:
+        <select id="auto-freq">
+          <option value="diaria">todo dia</option>
+          <option value="semanal">toda segunda-feira</option>
+          <option value="mensal" selected>todo dia 1 do mês</option>
+        </select>
+      </label>
+      <label>A que horas (Belém): <input id="auto-hora" type="time" value="03:00"></label>
+      <div class="start-actions">
+        <button id="auto-todos" class="mini">marcar todos</button>
+        <button id="auto-nenhum" class="mini">desmarcar todos</button>
+      </div>
+      <div id="auto-lista" class="checks" style="columns:260px;max-width:900px;margin:8px 0"></div>
+      <label><input id="auto-ativa" type="checkbox"> Atualizar sozinho</label>
+      <div class="start-actions">
+        <button id="auto-salvar" class="primary">Salvar</button>
+        <span class="hint">cada atualização entra na fila de coletas (uma por vez) e confere o mês anterior e o atual dos dados marcados · o que já foi baixado é pulado</span>
+      </div>
+    </div>
+  </section>
+
   <section class="panel" id="aviso-box">
     <h2>✉ Aviso por e-mail de arquivos novos</h2>
     <p class="hint" id="aviso-estado">verificando…</p>
