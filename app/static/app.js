@@ -232,6 +232,7 @@ function desenhaFalhas() {
 }
 
 function abreFalhas() {
+  irPara("painel");
   $("falhas-box").hidden = false;
   loadFalhas().catch((e) => toast(e.message, true));
   $("falhas-box").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -521,6 +522,7 @@ function editarColeta(id) {
   $("col-cancelar-edicao").hidden = false;
   $("col-estado").textContent = `editando ${s.sigla}`;
   colAjustaModo();
+  irPara("coletar");
   $("col-form").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
@@ -1321,3 +1323,26 @@ let relTimer = null;
 $("rel-orgao").addEventListener("input", () => { clearTimeout(relTimer); relTimer = setTimeout(loadRelatorio, 400); });
 $("rel-atualizar").addEventListener("click", loadRelatorio);
 loadRelatorio();
+
+// ---------- Menu lateral: uma seção por vez ----------
+const SECOES = { painel: "Painel", coletar: "Coletar", agenda: "Agendamentos", fontes: "Fontes",
+                 documentos: "Documentos", relatorios: "Relatórios", envios: "Envios e avisos" };
+function irPara(secao, atualizaHash = true) {
+  if (!SECOES[secao]) secao = "painel";
+  document.querySelectorAll("[data-view]").forEach((el) => el.classList.toggle("fora", el.dataset.view !== secao));
+  document.querySelectorAll("#menu [data-ir]").forEach((b) => b.classList.toggle("ativo", b.dataset.ir === secao));
+  $("titulo-view").textContent = SECOES[secao];
+  try { localStorage.setItem("secao", secao); } catch (e) {}
+  if (atualizaHash && location.hash !== "#" + secao) history.replaceState(null, "", "#" + secao);
+  window.scrollTo(0, 0);
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ir]");
+  if (b) irPara(b.dataset.ir);
+});
+window.addEventListener("hashchange", () => irPara(location.hash.slice(1), false));
+(function () {
+  let inicial = location.hash.slice(1);
+  if (!SECOES[inicial]) { try { inicial = localStorage.getItem("secao"); } catch (e) {} }
+  irPara(inicial, false);
+})();
