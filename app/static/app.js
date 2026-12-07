@@ -1115,12 +1115,20 @@ async function loadAuto() {
     $("auto-hora").value = c.hora;
     $("auto-ativa").checked = !!c.ativa;
     const marcados = new Set(c.datasets);
+    autoSugestao = c.sugestao_diaria || [];
+    const esp = c.frequencias || {};
+    const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
     $("auto-lista").innerHTML = c.disponiveis.map((d) =>
-      `<label style="display:block"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> ${esc(d.nome)}</label>`
+      `<label style="display:block"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> ${esc(d.nome)} ` +
+      `<select class="auto-f" data-slug="${esc(d.slug)}">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
+      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></label>`
     ).join("");
-    const freq = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" }[c.frequencia];
+    const nome = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" };
+    const cont = {};
+    c.datasets.forEach((s) => { const f = esp[s] || c.frequencia; cont[f] = (cont[f] || 0) + 1; });
+    const resumo = Object.keys(nome).filter((f) => cont[f]).map((f) => `${cont[f]} ${nome[f]}`).join(", ");
     $("auto-estado").textContent = c.ativa
-      ? `Ativo: ${c.datasets.length} dado(s) atualizados ${freq}, às ${c.hora} (Belém).`
+      ? `Ativo: ${c.datasets.length} dado(s) (${resumo}), às ${c.hora} (Belém).`
       : "Desativado: nenhum dado se atualiza sozinho. Marque o que quer, salve e ligue “Atualizar sozinho”.";
   } catch (e) {
     $("auto-estado").textContent = "Não consegui consultar a atualização automática agora.";
@@ -1128,11 +1136,18 @@ async function loadAuto() {
 }
 $("auto-todos").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = true; }));
 $("auto-nenhum").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = false; }));
+let autoSugestao = [];
+$("auto-sugestao").addEventListener("click", () => {
+  document.querySelectorAll(".auto-f").forEach((s) => { if (autoSugestao.includes(s.dataset.slug)) s.value = "diaria"; });
+  toast("Sugestão aplicada: confira e clique em Salvar");
+});
 $("auto-salvar").addEventListener("click", async () => {
   const datasets = [...document.querySelectorAll(".auto-ck:checked")].map((c) => c.value);
+  const frequencias = {};
+  document.querySelectorAll(".auto-f").forEach((s) => { if (s.value) frequencias[s.dataset.slug] = s.value; });
   try {
     await api("/dados-automaticos", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ datasets, frequencia: $("auto-freq").value, hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
+      body: JSON.stringify({ datasets, frequencias, frequencia: $("auto-freq").value, hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
     toast("Atualização automática salva");
     loadAuto();
   } catch (e) { toast(e.message, true); }

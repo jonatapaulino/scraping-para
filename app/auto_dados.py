@@ -18,7 +18,24 @@ CAMINHO = os.getenv("AUTO_DADOS_CONFIG", os.path.join(config.ARQUIVOS_DIR, ".aut
 BRT = timezone(timedelta(hours=-3))
 FREQUENCIAS = ("diaria", "semanal", "mensal")  # semanal = segunda-feira; mensal = dia 1
 
-PADRAO = {"ativa": False, "datasets": [], "frequencia": "mensal", "hora": "03:00", "ultima_execucao": None}
+# "frequencia" e a padrao; "frequencias" troca a de dados especificos (ex.: diarias = diaria);
+# "ultimas" guarda quando cada frequencia rodou pela ultima vez.
+PADRAO = {"ativa": False, "datasets": [], "frequencia": "mensal", "frequencias": {}, "hora": "03:00",
+          "ultima_execucao": None, "ultimas": {}}
+
+# Dados que se movimentam dia a dia (pagamentos, empenhos, despesas, diarias): sugestao de "diaria".
+# Retratos completos (diarias da ALEPA/TCM) ficam de fora: cada rodada geraria um arquivo novo.
+SUGESTAO_DIARIA = (
+    "diarias", "despesas", "empenhos", "empenhos_ug", "despesas_ug",
+    "tjpa_empenhos", "dpepa_despesas",
+    "alepa_despesas", "alepa_pagamentos", "alepa_diarias_deputados",
+    "tcm_empenhos", "tcm_despesas", "tcm_pagamentos",
+    "mppa_empenhos", "mppa_pagamentos", "mppa_diarias", "mppa_despesas",
+)
+
+
+def freq_do(cfg: dict, slug: str) -> str:
+    return (cfg.get("frequencias") or {}).get(slug) or cfg["frequencia"]
 
 
 def carregar() -> dict:
@@ -50,6 +67,17 @@ def salvar(dados: dict, slugs_validos) -> dict:
         if dados["frequencia"] not in FREQUENCIAS:
             raise ValueError("Frequência inválida")
         cfg["frequencia"] = dados["frequencia"]
+    if "frequencias" in dados:
+        especificas = {}
+        for slug, f in (dados["frequencias"] or {}).items():
+            if not f:  # vazio = usa a frequencia padrao
+                continue
+            if f not in FREQUENCIAS:
+                raise ValueError("Frequência inválida")
+            if slug not in slugs_validos:
+                raise ValueError("Dado desconhecido: " + slug)
+            especificas[slug] = f
+        cfg["frequencias"] = especificas
     if dados.get("hora"):
         try:
             h, m = dados["hora"].split(":")
@@ -62,32 +90,49 @@ def salvar(dados: dict, slugs_validos) -> dict:
     if cfg["ativa"] and not cfg["datasets"]:
         raise ValueError("Marque pelo menos um dado para atualizar")
     # ligar (ou mudar a agenda) vale a partir do proximo horario, nao retroativo
-    cfg["ultima_execucao"] = datetime.now(BRT).isoformat()
+    agora = datetime.now(BRT).isoformat()
+    cfg["ultima_execucao"] = agora
+    cfg["ultimas"] = {f: agora for f in FREQUENCIAS}
     _grava(cfg)
     return cfg
 
 
-def marcar_execucao(agora: datetime) -> None:
+def marcar_execucao(agora: datetime, frequencias=None) -> None:
     cfg = carregar()
-    cfg["ultima_execucao"] = agora.astimezone(BRT).isoformat()
+    iso = agora.astimezone(BRT).isoformat()
+    cfg["ultima_execucao"] = iso
+    ultimas = dict(cfg.get("ultimas") or {})
+    for f in (frequencias or FREQUENCIAS):
+        ultimas[f] = iso
+    cfg["ultimas"] = ultimas
     _grava(cfg)
 
 
-def vence(cfg: dict, agora: datetime) -> bool:
+def vence_freq(cfg: dict, freq: str, agora: datetime) -> bool:
     """True se ja passou o horario de hoje, o dia combina com a frequencia e ainda nao rodou neste horario."""
     if not cfg["ativa"] or not cfg["datasets"]:
         return False
     local = agora.astimezone(BRT)
-    if cfg["frequencia"] == "semanal" and local.weekday() != 0:
+    if freq == "semanal" and local.weekday() != 0:
         return False
-    if cfg["frequencia"] == "mensal" and local.day != 1:
+    if freq == "mensal" and local.day != 1:
         return False
     h, m = (int(x) for x in cfg["hora"].split(":"))
     slot = local.replace(hour=h, minute=m, second=0, microsecond=0)
     if local < slot:
         return False
-    ultima = cfg.get("ultima_execucao")
+    ultima = (cfg.get("ultimas") or {}).get(freq) or cfg.get("ultima_execucao")
     return not ultima or datetime.fromisoformat(ultima) < slot
+
+
+def vencidas(cfg: dict, agora: datetime) -> list[str]:
+    """Frequencias que vencem agora E tem algum dado marcado nelas."""
+    em_uso = {freq_do(cfg, s) for s in cfg["datasets"]}
+    return [f for f in FREQUENCIAS if f in em_uso and vence_freq(cfg, f, agora)]
+
+
+def vence(cfg: dict, agora: datetime) -> bool:
+    return bool(vencidas(cfg, agora))
 
 
 def periodo(granularidade: str, agora: datetime) -> tuple[int, int, int, int]:

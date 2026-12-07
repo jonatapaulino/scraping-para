@@ -1243,9 +1243,10 @@ def dispatch_dados_painel():
     nao entra de novo."""
     cfg = auto_dados.carregar()
     agora = datetime.now(timezone.utc)
-    if not auto_dados.vence(cfg, agora):
+    vencidas = auto_dados.vencidas(cfg, agora)
+    if not vencidas:
         return "nao e a hora"
-    auto_dados.marcar_execucao(agora)  # antes de enfileirar: nunca dispara duas vezes
+    auto_dados.marcar_execucao(agora, vencidas)  # antes de enfileirar: nunca dispara duas vezes
     n = 0
     with SessionLocal() as s:
         na_fila = set(s.execute(
@@ -1253,7 +1254,7 @@ def dispatch_dados_painel():
         ).scalars())
         for slug in cfg["datasets"]:
             spec = transparencia.DATASETS.get(slug)
-            if spec is None or slug in na_fila:
+            if spec is None or slug in na_fila or auto_dados.freq_do(cfg, slug) not in vencidas:
                 continue
             ai, mi, af, mf = auto_dados.periodo(spec.granularity, agora)
             s.add(ColetaFila(dataset=slug, ano_ini=ai, mes_ini=mi, ano_fim=af, mes_fim=mf, force=True))
