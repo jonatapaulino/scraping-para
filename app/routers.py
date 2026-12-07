@@ -1166,6 +1166,10 @@ def progresso_tarefas(s: Session = Depends(get_session)):
         total = max(job.total_pdfs_encontrados or 0, sum(cont.values()))
         feitos = ok + falhas + sem_dados + cont.get(DownloadStatus.DESCARTADO, 0)
         rodando = job.status == JobStatus.RUNNING
+        if job.status == JobStatus.COMPLETED and not cont.get(DownloadStatus.PENDING, 0):
+            # terminou e nada ficou pendente: o 'encontrado' que nao virou documento (ja
+            # existia em outra tarefa) nao pode deixar a barra em 99% de uma tarefa concluida
+            total = feitos
         t = {
             "job_id": str(job.id),
             "situacao": job.status.value,
