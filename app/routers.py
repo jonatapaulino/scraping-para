@@ -654,12 +654,14 @@ class DadosAutoIn(BaseModel):
     ativa: Optional[bool] = None
     datasets: Optional[list[str]] = None
     frequencia: Optional[str] = None
+    frequencias: Optional[dict[str, str]] = None  # {dado: frequencia}; vazio = usa a padrao
     hora: Optional[str] = None
 
 
 def _dados_auto_out() -> dict:
     cfg = auto_dados.carregar()
-    return {**cfg, "disponiveis": [
+    return {**cfg, "sugestao_diaria": [s for s in auto_dados.SUGESTAO_DIARIA if s in transparencia.DATASETS],
+            "disponiveis": [
         {"slug": s, "nome": _DATASET_PT.get(s) or s.replace("_", " "), "granularidade": spec.granularity}
         for s, spec in transparencia.DATASETS.items()
     ]}

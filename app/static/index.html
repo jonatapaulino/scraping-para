@@ -241,17 +241,19 @@
     <h2>🔄 Atualização automática dos dados abertos</h2>
     <p class="hint" id="auto-estado">verificando…</p>
     <div class="start-form">
-      <label>Com que frequência:
+      <label>Frequência padrão:
         <select id="auto-freq">
           <option value="diaria">todo dia</option>
           <option value="semanal">toda segunda-feira</option>
           <option value="mensal" selected>todo dia 1 do mês</option>
         </select>
       </label>
+      <p class="hint">Cada dado pode ter a sua: escolha ao lado dele ou use “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia.</p>
       <label>A que horas (Belém): <input id="auto-hora" type="time" value="03:00"></label>
       <div class="start-actions">
         <button id="auto-todos" class="mini">marcar todos</button>
         <button id="auto-nenhum" class="mini">desmarcar todos</button>
+        <button id="auto-sugestao" class="mini">aplicar sugestão (dados do dia a dia = todo dia)</button>
       </div>
       <div id="auto-lista" class="checks" style="columns:260px;max-width:900px;margin:8px 0"></div>
       <label><input id="auto-ativa" type="checkbox"> Atualizar sozinho</label>

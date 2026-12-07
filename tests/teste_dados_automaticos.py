@@ -66,7 +66,7 @@ init_db()
 auto_dados.salvar({"datasets": ["despesas", "bens_imoveis", "nao_existe_mais"], "frequencia": "diaria", "hora": "00:00", "ativa": True},
                   VALIDOS | {"nao_existe_mais"})
 cfg = auto_dados.carregar()
-cfg["ultima_execucao"] = None
+cfg["ultima_execucao"], cfg["ultimas"] = None, {}
 auto_dados._grava(cfg)
 r = tasks.dispatch_dados_painel()
 with SessionLocal() as s:
@@ -74,5 +74,40 @@ with SessionLocal() as s:
 check(r == 2 and len(itens) == 2, f"2 dados na fila (o desconhecido e ignorado): {r}")
 check(all(i.force for i in itens), "entra com recoletar ligado (reconfere o periodo)")
 check(tasks.dispatch_dados_painel() == "nao e a hora", "segunda chamada no mesmo horario nao enfileira de novo")
+
+# --- frequencia por dado: diarias todo dia, o resto no dia 1 ---
+mix = {"ativa": True, "datasets": ["diarias", "folha"], "frequencia": "mensal", "frequencias": {"diarias": "diaria"},
+       "hora": "03:00", "ultima_execucao": None, "ultimas": {}}
+check(auto_dados.freq_do(mix, "diarias") == "diaria" and auto_dados.freq_do(mix, "folha") == "mensal", "cada dado usa a sua frequencia (ou a padrao)")
+check(auto_dados.vencidas(mix, utc(9, 4)) == ["diaria"], "dia 9: so o diario vence")
+check(auto_dados.vencidas(mix, utc(1, 4)) == ["diaria", "mensal"], "dia 1: diario e mensal vencem")
+mix["ultimas"] = {"diaria": utc(1, 3, 5).astimezone(auto_dados.BRT).isoformat()}
+check(auto_dados.vencidas(mix, utc(1, 9)) == ["mensal"], "o diario que ja rodou hoje nao repete; o mensal ainda vence")
+check(auto_dados.vencidas({**mix, "datasets": ["folha"], "ultimas": {}}, utc(9, 4)) == [], "sem dado diario marcado, nada vence fora do dia 1")
+try:
+    auto_dados.salvar({"frequencias": {"diarias": "toda hora"}}, VALIDOS)
+    check(False, "frequencia de dado invalida deveria dar erro")
+except ValueError:
+    check(True, "frequencia invalida por dado e recusada")
+cfg = auto_dados.salvar({"frequencias": {"diarias": "diaria", "despesas": ""}}, VALIDOS)
+check(cfg["frequencias"] == {"diarias": "diaria"}, "vazio = padrao (nao fica gravado)")
+check(set(auto_dados.SUGESTAO_DIARIA) >= {"diarias", "despesas", "empenhos"}
+      and not {"folha", "alepa_diarias", "tcm_diarias"} & set(auto_dados.SUGESTAO_DIARIA), "sugestao: dia a dia sim; folha e retratos nao")
+
+# --- a task enfileira so as frequencias que vencem ---
+with SessionLocal() as s:
+    s.query(ColetaFila).delete()
+    s.commit()
+auto_dados.salvar({"datasets": ["despesas", "receitas"], "frequencia": "mensal", "frequencias": {"despesas": "diaria"},
+                   "hora": "00:00", "ativa": True}, VALIDOS)
+cfg = auto_dados.carregar()
+cfg["ultimas"], cfg["ultima_execucao"] = {}, None
+auto_dados._grava(cfg)
+agora = datetime.now(timezone.utc)
+hoje_dia1 = auto_dados.BRT and datetime.now(auto_dados.BRT).day == 1
+r = tasks.dispatch_dados_painel()
+with SessionLocal() as s:
+    fila = sorted(i.dataset for i in s.query(ColetaFila).all())
+check(fila == (["despesas", "receitas"] if hoje_dia1 else ["despesas"]), f"enfileirou so o que vence hoje: {fila}")
 
 raise SystemExit(1 if falhas else 0)
