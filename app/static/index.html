@@ -15,57 +15,83 @@
   try { _tema = localStorage.getItem("tema") || "auto"; } catch (e) {}
   aplicarTema(_tema);
 </script>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
-<header>
+<div class="app">
+<aside class="lateral">
   <div class="brand">
     <span class="logo">⬡</span>
-    <h1 title="Projeto independente e não oficial — sem vínculo com o Governo do Pará">Coletor de <b>Dados Públicos</b></h1>
+    <div>
+      <h1 title="Projeto independente e não oficial — sem vínculo com o Governo do Pará">Coletor de <b>Dados Públicos</b></h1>
+      <span class="brand-sub">painel de coleta</span>
+    </div>
   </div>
-  <div class="header-right">
+  <nav class="menu" id="menu">
+    <button data-ir="painel"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> Painel</button>
+    <button data-ir="coletar"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 21h16"/></svg> Coletar</button>
+    <button data-ir="agenda"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Agendamentos</button>
+    <button data-ir="fontes"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Fontes</button>
+    <button data-ir="documentos"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg> Documentos</button>
+    <button data-ir="relatorios"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V11M12 21V4M19 21v-7M3 21h18"/></svg> Relatórios</button>
+    <button data-ir="envios"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> Envios e avisos</button>
+  </nav>
+  <div class="lateral-rodape">
     <span id="versao" class="pill" title="Versão do sistema que está rodando (veja as novidades em Releases no GitHub)">–</span>
     <span id="api-status" class="pill off">API offline</span>
+  </div>
+</aside>
+
+<div class="conteudo">
+<header class="topo">
+  <h2 id="titulo-view">Painel</h2>
+  <div class="header-right">
     <label class="autorefresh">tema: <select id="tema" title="Aparência do painel"><option value="auto">automático</option><option value="claro">claro</option><option value="escuro">escuro</option></select></label>
     <label class="autorefresh"><input type="checkbox" id="autorefresh" checked> atualizar sozinho (5s)</label>
   </div>
 </header>
 
 <main>
-  <section class="cards" id="overview-cards">
+  <section class="cards" id="overview-cards" data-view="painel">
     <div class="card card-agora" id="card-agora" title="O que o sistema está baixando neste momento">
+      <span class="card-ico t-verde"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 21h16"/></svg></span>
       <span class="card-label">Coleta agora</span>
       <span class="card-value small" id="agora-titulo">–</span>
       <span class="card-sub" id="agora-detalhe"></span>
       <div class="bar" id="agora-barra" hidden><div class="bar-fill" id="agora-barra-fill"></div></div>
     </div>
     <div class="card" title="Coletas que você pôs na fila automática (Dados abertos → Pôr na fila). Rodam uma por vez, sozinhas.">
+      <span class="card-ico t-agua"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span>
       <span class="card-label">Fila de coletas</span>
       <span class="card-value small" id="fila-resumo">–</span>
       <span class="card-sub" id="fila-detalhe"></span>
     </div>
     <div class="card" title="Arquivos (PDF e CSV) guardados no servidor">
+      <span class="card-ico t-verde"><svg class="i" viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg></span>
       <span class="card-label">Arquivos guardados</span>
       <span class="card-value" id="guardado-n">–</span>
       <span class="card-sub" id="guardado-tam"></span>
       <a class="mini" id="link-arquivos" href="http://localhost:8001" target="_blank" rel="noopener" title="Abre a página com as pastas e arquivos (precisa do atalho abrir-painel-servidor aberto)">ver arquivos</a>
     </div>
     <div class="card" title="Espaço que ainda sobra no disco onde os arquivos ficam">
+      <span class="card-ico t-azul"><svg class="i" viewBox="0 0 24 24"><path d="M22 12H2M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11zM6 16h.01M10 16h.01"/></svg></span>
       <span class="card-label">Espaço livre</span>
       <span class="card-value" id="espaco-livre">–</span>
     </div>
     <div class="card" title="Arquivos baixados e falhas nas últimas 24 horas — mostra se o sistema está trabalhando">
+      <span class="card-ico t-agua"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
       <span class="card-label">Últimas 24h</span>
       <span class="card-value small" id="docs-24h">–</span>
     </div>
     <div class="card warn" title="Partes que não deram certo (link quebrado, arquivo que não é PDF, erro da API). Órgão sem dados no período NÃO conta como falha.">
+      <span class="card-ico t-laranja"><svg class="i" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"/></svg></span>
       <span class="card-label">Falhas</span>
       <span class="card-value" id="docs-fail">–</span>
       <span class="card-sub" id="falhas-detalhe"></span>
       <button id="btn-falhas" class="mini" title="Mostra o motivo de cada falha e permite tentar de novo ou descartar">ver e resolver</button>
     </div>
   </section>
-  <details class="tecnico">
+  <details class="tecnico" data-view="painel">
     <summary>detalhes técnicos</summary>
     <span title="Páginas e listas a descobrir (sobe por segundos no início de cada coleta)">Fila de descoberta: <b id="q-discovery">–</b></span>
     <span title="Partes da coleta atual esperando para baixar. Em 0 NÃO quer dizer que acabou: veja 'Coleta agora'.">Fila de download: <b id="q-download">–</b></span>
@@ -74,7 +100,7 @@
     <span title="Partes em que o órgão não publicou nada no período (normal, não é erro)">Sem dados: <b id="sem-dados">–</b></span>
   </details>
 
-  <section class="panel" id="falhas-box" hidden>
+  <section class="panel" id="falhas-box" data-view="painel" hidden>
     <div class="panel-header">
       <h2>Falhas</h2>
       <span class="nowrap">
@@ -90,7 +116,7 @@
     </table>
   </section>
 
-  <section class="panel" id="prog-tarefas" hidden>
+  <section class="panel" id="prog-tarefas" data-view="painel" hidden>
     <h2>Progresso das tarefas</h2>
     <div id="prog-geral" hidden>
       <div class="prog-resumo"><span id="prog-geral-txt">–</span></div>
@@ -99,7 +125,7 @@
     <div id="prog-tarefas-lista"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-view="coletar">
     <h2>▶ Iniciar raspagem</h2>
     <div class="start-form">
       <div id="secretaria-checks" class="checks">carregando…</div>
@@ -113,7 +139,7 @@
     <div id="start-result" class="result"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-view="coletar">
     <h2>▤ Dados abertos — transparência</h2>
     <div class="start-form">
       <div class="folha-periodo">
@@ -209,7 +235,7 @@
     </div>
   </section>
 
-  <section class="panel" id="rel-cobertura">
+  <section class="panel" id="rel-cobertura" data-view="relatorios">
     <div class="panel-header rel-cab">
       <h2>Relatório de coletas — o que foi baixado e o que não foi</h2>
       <div class="filters">
@@ -237,8 +263,9 @@
     <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
   </section>
 
-  <section class="panel" id="auto-box">
+  <section class="panel" id="auto-box" data-view="agenda">
     <h2>🔄 Atualização automática dos dados abertos</h2>
+    <p class="hint">A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
     <p class="hint" id="auto-estado">verificando…</p>
     <div class="start-form">
       <label>Frequência padrão:
@@ -264,7 +291,7 @@
     </div>
   </section>
 
-  <section class="panel" id="aviso-box">
+  <section class="panel" id="aviso-box" data-view="envios">
     <h2>✉ Aviso por e-mail de arquivos novos</h2>
     <p class="hint" id="aviso-estado">verificando…</p>
     <div class="start-form">
@@ -292,7 +319,7 @@
     </div>
   </section>
 
-  <section class="panel" id="drive-box">
+  <section class="panel" id="drive-box" data-view="envios">
     <h2>☁ Enviar para o Google Drive</h2>
     <p class="hint" id="drive-estado">verificando…</p>
     <div class="start-form" id="drive-form">
@@ -323,7 +350,7 @@
     </details>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-view="coletar">
     <h2>⚙ Fonte de dados — qualquer site</h2>
     <p class="hint">Para sites que <b>não</b> são só lista de PDFs: uma API (JSON) ou uma página com tabela. Preencha, clique em <b>Testar</b> para ver as colunas antes de salvar, e a coleta vira um CSV.</p>
     <form id="col-form" class="col-form">
@@ -357,7 +384,7 @@
     <div id="col-preview" class="result"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-view="fontes">
     <h2>Secretarias</h2>
     <table>
       <thead><tr><th>Sigla</th><th class="c">Tipo</th><th>URL base</th><th class="c" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível…">Profundidade</th><th class="c" title="Quais PDFs baixar nesta fonte (só portais)">PDFs</th><th title="Raspar esta fonte todo dia, no horário escolhido">⏰ Agenda diária</th><th class="c">Situação</th><th>Ações</th></tr></thead>
@@ -374,7 +401,7 @@
     </form>
   </section>
 
-  <section class="panel">
+  <section class="panel" data-view="painel">
     <h2>Tarefas recentes</h2>
     <table>
       <thead><tr><th>Tarefa</th><th>Fonte</th><th>Situação</th><th>Progresso</th><th>Itens</th><th>OK</th><th>Falhas</th><th>Início</th><th>Ações</th></tr></thead>
@@ -384,7 +411,7 @@
 
 
 
-<section class="panel">
+<section class="panel" data-view="documentos">
     <div class="panel-header">
       <h2>Documentos</h2>
       <div class="filters">
@@ -406,8 +433,10 @@
     </div>
   </section>
 </main>
+</div>
+</div>
 
 <div id="toast"></div>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>
