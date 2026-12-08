@@ -15,7 +15,7 @@
   try { _tema = localStorage.getItem("tema") || "auto"; } catch (e) {}
   aplicarTema(_tema);
 </script>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <div class="app">
@@ -264,30 +264,39 @@
   </section>
 
   <section class="panel" id="auto-box" data-view="agenda">
-    <h2>🔄 Atualização automática dos dados abertos</h2>
-    <p class="hint">A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
+    <div class="panel-header">
+      <h2>🔄 Atualização automática dos dados abertos</h2>
+      <label class="ag-ligar"><input id="auto-ativa" type="checkbox"> Atualizar sozinho</label>
+    </div>
     <p class="hint" id="auto-estado">verificando…</p>
-    <div class="start-form">
-      <label>Frequência padrão:
+
+    <div class="ag-config">
+      <label>Frequência padrão
         <select id="auto-freq">
           <option value="diaria">todo dia</option>
           <option value="semanal">toda segunda-feira</option>
           <option value="mensal" selected>todo dia 1 do mês</option>
         </select>
       </label>
-      <p class="hint">Cada dado pode ter a sua: escolha ao lado dele ou use “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia.</p>
-      <label>A que horas (Belém): <input id="auto-hora" type="time" value="03:00"></label>
-      <div class="start-actions">
+      <label>Horário (Belém)
+        <input id="auto-hora" type="time" value="03:00">
+      </label>
+      <p class="hint">Cada dado pode ter a sua frequência: escolha ao lado dele ou deixe “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia. A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
+    </div>
+
+    <div class="ag-barra">
+      <span class="ag-titulo">Dados a atualizar</span>
+      <span class="ag-botoes">
         <button id="auto-todos" class="mini">marcar todos</button>
         <button id="auto-nenhum" class="mini">desmarcar todos</button>
-        <button id="auto-sugestao" class="mini">aplicar sugestão (dados do dia a dia = todo dia)</button>
-      </div>
-      <div id="auto-lista" class="checks" style="columns:260px;max-width:900px;margin:8px 0"></div>
-      <label><input id="auto-ativa" type="checkbox"> Atualizar sozinho</label>
-      <div class="start-actions">
-        <button id="auto-salvar" class="primary">Salvar</button>
-        <span class="hint">cada atualização entra na fila de coletas (uma por vez) e confere o mês anterior e o atual dos dados marcados · o que já foi baixado é pulado</span>
-      </div>
+        <button id="auto-sugestao" class="mini" title="Marca como “todo dia” os dados que se movimentam no dia a dia">aplicar sugestão</button>
+      </span>
+    </div>
+    <div id="auto-lista" class="ag-lista"></div>
+
+    <div class="ag-rodape">
+      <button id="auto-salvar" class="primary">Salvar</button>
+      <span class="hint">Cada atualização entra na fila de coletas (uma por vez) e confere o mês anterior e o atual dos dados marcados. O que já foi baixado é pulado.</span>
     </div>
   </section>
 
@@ -386,10 +395,10 @@
 
   <section class="panel" data-view="fontes">
     <h2>Secretarias</h2>
-    <table>
+    <div class="tabela-rolavel"><table>
       <thead><tr><th>Sigla</th><th class="c">Tipo</th><th>URL base</th><th class="c" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível…">Profundidade</th><th class="c" title="Quais PDFs baixar nesta fonte (só portais)">PDFs</th><th title="Raspar esta fonte todo dia, no horário escolhido">⏰ Agenda diária</th><th class="c">Situação</th><th>Ações</th></tr></thead>
       <tbody id="secs-tbody"><tr><td colspan="8" class="empty">carregando…</td></tr></tbody>
-    </table>
+    </table></div>
     <p class="hint">⏰ <b>Agenda diária</b>: marque a caixa da fonte que deve ser raspada todo dia e escolha o horário (horário de Brasília). Se o computador/Docker estiver desligado na hora, ela roda assim que voltar. Fonte desativada não roda.</p>
     <form id="sec-form" class="inline-form">
       <input id="sec-sigla" placeholder="SIGLA" maxlength="20" required>
@@ -437,6 +446,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=29"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

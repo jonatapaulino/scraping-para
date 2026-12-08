@@ -311,7 +311,7 @@ function desenhaSecretarias() {
               s.tipo === "crawl" ? "Portal: baixa os PDFs do site" : s.tipo === "coleta" ? "Coleta: API ou tabela, gera CSV"
               : s.sigla === "IOEPA" ? "Diário Oficial do Estado" : "Fonte de API (dados abertos)"
             }">${s.tipo === "crawl" ? "Portal" : s.tipo === "coleta" ? "Coleta" : s.sigla === "IOEPA" ? "Diário" : "API"}</span></td>` +
-            `<td class="url" title="${esc(s.url_base)}">${esc(s.url_base)}${
+            `<td class="url" title="${esc(s.url_base)}"><span class="url-txt">${esc(s.url_base)}</span>${
               s.tipo === "crawl" ? ` <button class="mini" data-url-id="${esc(s.id)}" data-url="${esc(s.url_base)}" title="Editar URL">✎</button>`
               : s.tipo === "coleta" ? ` <button class="mini" data-coleta-id="${s.id}" title="Editar a configuração desta fonte (abre o formulário acima)">✎ config</button>` : ""
             }</td>` +
@@ -1121,9 +1121,9 @@ async function loadAuto() {
     const esp = c.frequencias || {};
     const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
     $("auto-lista").innerHTML = c.disponiveis.map((d) =>
-      `<label style="display:block"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> ${esc(d.nome)} ` +
-      `<select class="auto-f" data-slug="${esc(d.slug)}">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
-      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></label>`
+      `<div class="ag-item"><label title="${esc(d.nome)}"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> <span>${esc(d.nome)}</span></label>` +
+      `<select class="auto-f" data-slug="${esc(d.slug)}" title="Frequência deste dado">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
+      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></div>`
     ).join("");
     const nome = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" };
     const cont = {};
