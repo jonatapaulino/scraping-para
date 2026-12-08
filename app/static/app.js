@@ -1121,9 +1121,9 @@ async function loadAuto() {
     const esp = c.frequencias || {};
     const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
     $("auto-lista").innerHTML = c.disponiveis.map((d) =>
-      `<label style="display:block"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> ${esc(d.nome)} ` +
-      `<select class="auto-f" data-slug="${esc(d.slug)}">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
-      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></label>`
+      `<div class="ag-item"><label title="${esc(d.nome)}"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> <span>${esc(d.nome)}</span></label>` +
+      `<select class="auto-f" data-slug="${esc(d.slug)}" title="Frequência deste dado">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
+      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></div>`
     ).join("");
     const nome = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" };
     const cont = {};
