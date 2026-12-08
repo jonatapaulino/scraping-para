@@ -311,7 +311,7 @@ function desenhaSecretarias() {
               s.tipo === "crawl" ? "Portal: baixa os PDFs do site" : s.tipo === "coleta" ? "Coleta: API ou tabela, gera CSV"
               : s.sigla === "IOEPA" ? "Diário Oficial do Estado" : "Fonte de API (dados abertos)"
             }">${s.tipo === "crawl" ? "Portal" : s.tipo === "coleta" ? "Coleta" : s.sigla === "IOEPA" ? "Diário" : "API"}</span></td>` +
-            `<td class="url" title="${esc(s.url_base)}">${esc(s.url_base)}${
+            `<td class="url" title="${esc(s.url_base)}"><span class="url-txt">${esc(s.url_base)}</span>${
               s.tipo === "crawl" ? ` <button class="mini" data-url-id="${esc(s.id)}" data-url="${esc(s.url_base)}" title="Editar URL">✎</button>`
               : s.tipo === "coleta" ? ` <button class="mini" data-coleta-id="${s.id}" title="Editar a configuração desta fonte (abre o formulário acima)">✎ config</button>` : ""
             }</td>` +

@@ -370,3 +370,11 @@ td input[type="checkbox"], td input[type="time"] { vertical-align: middle; }
   .ag-lista { grid-template-columns: 1fr; max-height: none; }
   .ag-rodape { flex-direction: column; align-items: flex-start; }
 }
+
+/* tela Fontes: URL estreita (reticencias), botoes sempre visiveis, nada sai do cartao */
+#secs-tbody td.url { max-width: none; overflow: visible; white-space: nowrap; }
+#secs-tbody .url-txt { display: inline-block; max-width: 170px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+#secs-tbody td .mini { vertical-align: middle; }
+#sec-form { flex-wrap: wrap; align-items: center; }
+#sec-form input { min-width: 0; }
+#sec-url { flex: 1 1 240px; }

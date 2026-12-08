@@ -15,7 +15,7 @@
   try { _tema = localStorage.getItem("tema") || "auto"; } catch (e) {}
   aplicarTema(_tema);
 </script>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <div class="app">
@@ -395,10 +395,10 @@
 
   <section class="panel" data-view="fontes">
     <h2>Secretarias</h2>
-    <table>
+    <div class="tabela-rolavel"><table>
       <thead><tr><th>Sigla</th><th class="c">Tipo</th><th>URL base</th><th class="c" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível…">Profundidade</th><th class="c" title="Quais PDFs baixar nesta fonte (só portais)">PDFs</th><th title="Raspar esta fonte todo dia, no horário escolhido">⏰ Agenda diária</th><th class="c">Situação</th><th>Ações</th></tr></thead>
       <tbody id="secs-tbody"><tr><td colspan="8" class="empty">carregando…</td></tr></tbody>
-    </table>
+    </table></div>
     <p class="hint">⏰ <b>Agenda diária</b>: marque a caixa da fonte que deve ser raspada todo dia e escolha o horário (horário de Brasília). Se o computador/Docker estiver desligado na hora, ela roda assim que voltar. Fonte desativada não roda.</p>
     <form id="sec-form" class="inline-form">
       <input id="sec-sigla" placeholder="SIGLA" maxlength="20" required>
@@ -446,6 +446,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>
