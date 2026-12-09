@@ -1,7 +1,10 @@
 """DATASUS: descompressao .dbc, leitura do .dbf e filtro por UF/periodo (sem internet)."""
 import struct
 
+from pydantic import ValidationError
+
 from app import datasus, transparencia
+from app.schemas import FolhaStartRequest
 
 falhas = 0
 
@@ -62,15 +65,30 @@ datasus.dbc_para_dbf = lambda dados: DBF
 res = list(datasus.linhas("datasus_sinasc", {"ano": 2020}, None))
 check(baixados == ["DNPA2020.dbc"], f"so baixa o arquivo do periodo e da UF permitida: {baixados}")
 check(len(res) == 2 and res[0]["UF_ARQUIVO"] == "PA", "linhas saem com a UF do arquivo")
-check(list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["SP"])) == [], "UF fora da lista permitida (so PA por ora) nao baixa")
-check(datasus.orgaos() == [{"sigla": "PA", "orgao": "Pará"}], "orgao = UF (por ora so o Pará)")
+baixados.clear()
+check(len(list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["SP"]))) == 2 and baixados == ["DNSP2020.dbc"],
+      "UF escolhida de proposito (SP) baixa so a dela")
+baixados.clear()
+list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["BR"]))
+check(sorted(baixados) == ["DNPA2020.dbc", "DNSP2020.dbc"], f"BR = todas as UFs do periodo: {sorted(baixados)}")
+orgs = datasus.orgaos()
+check(orgs[0]["sigla"] == "PA" and orgs[1]["sigla"] == "BR" and len(orgs) == 28, "orgaos: Para, BR e as outras 26 UFs + DF")
 check(datasus.periodos("datasus_sinasc") == [{"ano": 2020, "mes": None}, {"ano": 2021, "mes": None}],
-      "periodos: um por ano, so das UFs permitidas")
+      "periodos: um por ano")
 
 # --- registro no sistema ---
 for slug, gran in (("datasus_sim", "ano"), ("datasus_sinasc", "ano"), ("datasus_sih", "mes")):
     spec = transparencia.DATASETS.get(slug)
     check(spec is not None and spec.granularity == gran and not spec.incluir_em_todos,
           f"{slug} registrado ({gran}) e fora de 'todos os datasets'")
+
+# --- o painel aceita anos antigos (DATASUS desde 1979, IBGE desde 1970), nao so a partir de 2016 ---
+ok = FolhaStartRequest(dataset="datasus_sim", ano_ini=1979, mes_ini=1, ano_fim=2024, mes_fim=12)
+check(ok.ano_ini == 1979, "pedido de coleta com ano de 1979 e aceito")
+try:
+    FolhaStartRequest(dataset="datasus_sim", ano_ini=1800, mes_ini=1, ano_fim=2024, mes_fim=12)
+    check(False, "ano absurdo (1800) deveria ser recusado")
+except ValidationError:
+    check(True, "ano absurdo (1800) continua recusado")
 
 raise SystemExit(1 if falhas else 0)

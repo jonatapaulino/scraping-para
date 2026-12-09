@@ -64,9 +64,9 @@ class JobListOut(BaseModel):
 class FolhaStartRequest(BaseModel):
     # dataset do portal da transparencia (folha, despesas, ...)
     dataset: str = "folha"
-    ano_ini: int = Field(ge=2016, le=2100)
+    ano_ini: int = Field(ge=1900, le=2100)
     mes_ini: int = Field(ge=1, le=12)
-    ano_fim: int = Field(ge=2016, le=2100)
+    ano_fim: int = Field(ge=1900, le=2100)
     mes_fim: int = Field(ge=1, le=12)
     # None/vazio = todos os orgaos do periodo; senao, siglas (estaveis
     # entre periodos — o id_orgao muda a cada competencia)

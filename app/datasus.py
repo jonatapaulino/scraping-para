@@ -5,8 +5,9 @@ Os arquivos ficam em ftp://ftp.datasus.gov.br/dissemin/publicos/ no formato .dbc
 (implementacao propria em Python puro, sem compilador) e entrega as linhas como
 dicionarios — o resto do sistema grava o CSV.
 
-O "orgao" aqui e a UF (sigla de 2 letras). Por enquanto so o Para (PA); as outras UFs
-entram acrescentando-as em UFS (comparativo nacional, prioridade baixa).
+O "orgao" aqui e a UF (sigla de 2 letras) ou BR (o Brasil inteiro). Sem escolher orgao
+("todos os orgaos" no painel) vale so o Para: o nacional e 27 vezes maior e so entra se
+for escolhido de proposito (BR, ou as UFs marcadas uma a uma).
 
 Datasets: datasus_sim (ano), datasus_sinasc (ano), datasus_sih (mes).
 SOMENTE leitura do FTP publico."""
@@ -23,7 +24,15 @@ from typing import Iterator, Optional
 log = logging.getLogger(__name__)
 
 FTP_HOST = os.getenv("DATASUS_FTP_HOST", "ftp.datasus.gov.br")
-UFS = {"PA": "Pará"}  # acrescente UFs aqui para o comparativo nacional
+UFS = {
+    "AC": "Acre", "AL": "Alagoas", "AM": "Amazonas", "AP": "Amapá", "BA": "Bahia", "CE": "Ceará",
+    "DF": "Distrito Federal", "ES": "Espírito Santo", "GO": "Goiás", "MA": "Maranhão",
+    "MG": "Minas Gerais", "MS": "Mato Grosso do Sul", "MT": "Mato Grosso", "PA": "Pará",
+    "PB": "Paraíba", "PE": "Pernambuco", "PI": "Piauí", "PR": "Paraná", "RJ": "Rio de Janeiro",
+    "RN": "Rio Grande do Norte", "RO": "Rondônia", "RR": "Roraima", "RS": "Rio Grande do Sul",
+    "SC": "Santa Catarina", "SE": "Sergipe", "SP": "São Paulo", "TO": "Tocantins",
+}
+PADRAO = {"PA"}  # o que vale quando nenhum orgao e escolhido
 
 # base, regex do nome (UF e periodo), como ler o periodo
 FONTES = {
@@ -226,7 +235,10 @@ def periodos(slug: str) -> list[dict]:
 
 
 def orgaos(ano=None, mes=None) -> list[dict]:
-    return [{"sigla": uf, "orgao": nome} for uf, nome in UFS.items()]
+    """Para primeiro, depois BR (Brasil inteiro) e as demais UFs em ordem alfabetica."""
+    resto = sorted((uf, n) for uf, n in UFS.items() if uf != "PA")
+    return ([{"sigla": "PA", "orgao": "Pará"}, {"sigla": "BR", "orgao": "Brasil — todas as UFs (grande)"}]
+            + [{"sigla": uf, "orgao": n} for uf, n in resto])
 
 
 def _baixa(dir_: str, nome: str) -> bytes:
@@ -237,8 +249,10 @@ def _baixa(dir_: str, nome: str) -> bytes:
 
 
 def linhas(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
-    """Linhas do recorte (ano ou ano+mes) para as UFs pedidas (padrao: todas as de UFS)."""
-    ufs = {str(s).upper() for s in siglas} if siglas else set(UFS)
+    """Linhas do recorte (ano ou ano+mes) para as UFs pedidas (padrao: so o Para; BR = todas)."""
+    ufs = {str(s).upper() for s in siglas} if siglas else set(PADRAO)
+    if "BR" in ufs:
+        ufs = set(UFS)
     ufs &= set(UFS)
     for a in _arquivos(slug):
         if a["uf"] not in ufs or a["ano"] != recorte["ano"] or a["mes"] != recorte.get("mes"):
