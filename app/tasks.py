@@ -642,7 +642,19 @@ def _fetch_bruto(dataset: str, spec, job_id: uuid.UUID, documento_id: uuid.UUID,
             return
     novos = pulados = total = 0
     falhas: list[str] = []
-    for d in spec.iter_docs(recorte, siglas):
+    # a lista de arquivos e montada ANTES, com tentativas curtas: uma falha momentanea ao listar a
+    # pasta nao pode virar a espera longa da fila (minutos) no meio da coleta
+    arquivos = None
+    for tentativa in range(1, 4):
+        try:
+            arquivos = list(spec.iter_docs(recorte, siglas))
+            break
+        except Exception:
+            if tentativa == 3:
+                raise
+            log.warning("Listagem de %s %s falhou (tentativa %d/3); repetindo", dataset, rotulo, tentativa)
+            time.sleep(5 * tentativa)
+    for d in arquivos:
         if _job_cancelado(job_id):
             log.info("Job %s cancelado durante o espelho %s %s", job_id, dataset, rotulo)
             return

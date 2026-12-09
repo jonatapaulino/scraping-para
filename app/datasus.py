@@ -259,7 +259,101 @@ def linhas(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
             continue
         log.info("DATASUS: baixando %s/%s", a["dir"], a["nome"])
         for row in linhas_dbf(dbc_para_dbf(_baixa(a["dir"], a["nome"]))):
-            yield {"UF_ARQUIVO": a["uf"], **row}
+            yield enriquecer(slug, {"UF_ARQUIVO": a["uf"], **row})
+
+
+# ---------------------------------------------------------------- colunas legiveis
+# Os microdados vem em CODIGOS. Para o RAG entender, cada coluna traduzida ganha uma coluna
+# irma ao lado (a original NUNCA e alterada): <COL>_DESC (significado), <COL>_ISO (data
+# AAAA-MM-DD) e <COL>_NOME (municipio, "Cidade - UF").
+# So entram aqui as colunas cujo significado dos codigos e o MESMO em todos os anos. Colunas que
+# mudaram de codificacao ao longo do tempo (escolaridade, semanas de gestacao, consultas de
+# pre-natal...) ficam sem traducao: traduzir errado e pior do que deixar o codigo.
+_SEXO = {"1": "Masculino", "2": "Feminino", "0": "Ignorado", "9": "Ignorado"}
+_RACA = {"1": "Branca", "2": "Preta", "3": "Amarela", "4": "Parda", "5": "Indígena"}
+_ESTCIV = {"1": "Solteiro(a)", "2": "Casado(a)", "3": "Viúvo(a)",
+           "4": "Separado(a) judicialmente/divorciado(a)", "5": "União estável", "9": "Ignorado"}
+_LOCAL_NASC = {"1": "Hospital", "2": "Outros estabelecimentos de saúde", "3": "Domicílio", "4": "Outros",
+               "5": "Aldeia indígena", "9": "Ignorado"}
+_LOCAL_OBITO = {"1": "Hospital", "2": "Outros estabelecimentos de saúde", "3": "Domicílio", "4": "Via pública",
+                "5": "Outros", "6": "Aldeia indígena", "9": "Ignorado"}
+# SIH usa outra tabela: sexo 1/3 e raça/cor em outra ordem
+_SEXO_SIH = {"1": "Masculino", "3": "Feminino", "0": "Ignorado", "9": "Ignorado"}
+_RACA_SIH = {"01": "Branca", "02": "Preta", "03": "Parda", "04": "Amarela", "05": "Indígena", "99": "Sem informação"}
+
+TRADUCOES = {
+    "datasus_sinasc": {
+        "codigos": {"SEXO": _SEXO, "RACACOR": _RACA, "ESTCIVMAE": _ESTCIV, "LOCNASC": _LOCAL_NASC,
+                    "PARTO": {"1": "Vaginal", "2": "Cesário", "9": "Ignorado"},
+                    "GRAVIDEZ": {"1": "Única", "2": "Dupla", "3": "Tripla ou mais", "9": "Ignorado"}},
+        "datas": {"DTNASC": "%d%m%Y"}, "municipios": ("CODMUNNASC", "CODMUNRES"),
+    },
+    "datasus_sim": {
+        "codigos": {"SEXO": _SEXO, "RACACOR": _RACA, "ESTCIV": _ESTCIV, "LOCOCOR": _LOCAL_OBITO,
+                    "TIPOBITO": {"1": "Fetal", "2": "Não fetal"}},
+        "datas": {"DTOBITO": "%d%m%Y", "DTNASC": "%d%m%Y"}, "municipios": ("CODMUNRES", "CODMUNOCOR"),
+    },
+    "datasus_sih": {
+        "codigos": {"SEXO": _SEXO_SIH, "RACA_COR": _RACA_SIH},
+        "datas": {"DT_INTER": "%Y%m%d", "DT_SAIDA": "%Y%m%d", "NASC": "%Y%m%d"},
+        "municipios": ("MUNIC_RES", "MUNIC_MOV"),
+    },
+}
+
+_mun_cache: dict = {}
+
+
+def _municipios() -> dict:
+    """{codigo IBGE de 6 digitos: 'Cidade - UF'} (a API do IBGE; vazio se ela nao responder agora)."""
+    if "tabela" in _mun_cache:
+        return _mun_cache["tabela"]
+    if time.time() < _mun_cache.get("nao_antes", 0):
+        return {}
+    import httpx
+    try:
+        r = httpx.get("https://servicodados.ibge.gov.br/api/v1/localidades/municipios", timeout=60)
+        r.raise_for_status()
+        tabela = {}
+        for m in r.json():
+            uf = ((m.get("microrregiao") or {}).get("mesorregiao") or {}).get("UF")                 or ((m.get("regiao-imediata") or {}).get("regiao-intermediaria") or {}).get("UF") or {}
+            tabela[str(m["id"])[:6]] = f"{m['nome']} - {uf.get('sigla', '')}".rstrip(" -")
+        _mun_cache["tabela"] = tabela
+        return tabela
+    except Exception:
+        log.warning("DATASUS: nao consegui a tabela de municipios do IBGE agora — nomes ficam vazios")
+        _mun_cache["nao_antes"] = time.time() + 300
+        return {}
+
+
+def _data_iso(valor: str, formato: str) -> str:
+    from datetime import datetime
+    valor = (valor or "").strip()
+    if len(valor) != 8 or not valor.isdigit():
+        return ""
+    try:
+        return datetime.strptime(valor, formato).strftime("%Y-%m-%d")
+    except ValueError:
+        return ""  # data invalida (o DATASUS tem 00/00/0000 e afins)
+
+
+def enriquecer(slug: str, row: dict) -> dict:
+    """Devolve a linha com as colunas legiveis ao lado das originais."""
+    t = TRADUCOES.get(slug)
+    if not t:
+        return row
+    out = {}
+    mun = None
+    for col, val in row.items():
+        out[col] = val
+        if col in t["codigos"]:
+            out[f"{col}_DESC"] = t["codigos"][col].get((val or "").strip(), "")
+        elif col in t["datas"]:
+            out[f"{col}_ISO"] = _data_iso(val, t["datas"][col])
+        elif col in t["municipios"]:
+            if mun is None:
+                mun = _municipios()
+            out[f"{col}_NOME"] = mun.get((val or "").strip()[:6], "") if len((val or "").strip()) >= 6 else ""
+    return out
 
 
 def sim_iter(recorte, siglas):
