@@ -62,10 +62,16 @@ datasus.dbc_para_dbf = lambda dados: DBF
 res = list(datasus.linhas("datasus_sinasc", {"ano": 2020}, None))
 check(baixados == ["DNPA2020.dbc"], f"so baixa o arquivo do periodo e da UF permitida: {baixados}")
 check(len(res) == 2 and res[0]["UF_ARQUIVO"] == "PA", "linhas saem com a UF do arquivo")
-check(list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["SP"])) == [], "UF fora da lista permitida (so PA por ora) nao baixa")
-check(datasus.orgaos() == [{"sigla": "PA", "orgao": "Pará"}], "orgao = UF (por ora so o Pará)")
+baixados.clear()
+check(len(list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["SP"]))) == 2 and baixados == ["DNSP2020.dbc"],
+      "UF escolhida de proposito (SP) baixa so a dela")
+baixados.clear()
+list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["BR"]))
+check(sorted(baixados) == ["DNPA2020.dbc", "DNSP2020.dbc"], f"BR = todas as UFs do periodo: {sorted(baixados)}")
+orgs = datasus.orgaos()
+check(orgs[0]["sigla"] == "PA" and orgs[1]["sigla"] == "BR" and len(orgs) == 28, "orgaos: Para, BR e as outras 26 UFs + DF")
 check(datasus.periodos("datasus_sinasc") == [{"ano": 2020, "mes": None}, {"ano": 2021, "mes": None}],
-      "periodos: um por ano, so das UFs permitidas")
+      "periodos: um por ano")
 
 # --- registro no sistema ---
 for slug, gran in (("datasus_sim", "ano"), ("datasus_sinasc", "ano"), ("datasus_sih", "mes")):

@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import mimetypes
 import io
 import json
 import logging
@@ -585,6 +586,85 @@ def _baixa_doc_pdf(dataset: str, doc: dict, seen: Optional[dict] = None) -> bool
         hashes.add(sha)
     storage.salvar_bytes(body, rel)
     return True
+
+
+def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
+    """Baixa UM arquivo de um espelho de pasta, como esta (zip, csv, xls...).
+    doc: {'url','orgao','sub','nome'} -> <ORGAO>/<dataset>/<sub>/<nome>.
+    Devolve (tamanho, baixou_agora). Pula se o arquivo guardado tem o mesmo tamanho
+    que o site informa; recusa pagina de erro (HTML) e arquivo truncado."""
+    rel = "/".join(p for p in (transparencia.orgao_slug(doc["orgao"]), dataset, doc.get("sub") or "", doc["nome"]) if p)
+    tam_remoto, _mod = _cabecalho_remoto(doc["url"])
+    tam_local = storage.tamanho(rel)
+    if tam_local is not None and tam_remoto is not None and tam_local == tam_remoto:
+        return tam_local, False
+    with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp, http_client.new_client() as c:
+        size, esperado, primeiros = 0, None, b""
+        with c.stream("GET", doc["url"]) as resp:
+            resp.raise_for_status()
+            cl = resp.headers.get("content-length")
+            esperado = int(cl) if cl and cl.isdigit() else None
+            for chunk in resp.iter_bytes(256 * 1024):
+                if len(primeiros) < 64:
+                    primeiros += chunk[: 64 - len(primeiros)]
+                tmp.write(chunk)
+                size += len(chunk)
+        if size == 0 or primeiros.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+            raise ValueError("o site devolveu uma pagina em vez do arquivo")
+        if esperado is not None and size != esperado:
+            raise ValueError(f"arquivo truncado ({size} de {esperado} bytes)")
+        tmp.seek(0)
+        ctype = mimetypes.guess_type(doc["nome"])[0] or "application/octet-stream"
+        _publica_arquivo(tmp, f"{config.MINIO_BUCKET}/{rel}", size, ctype)
+    return size, True
+
+
+def _fetch_bruto(dataset: str, spec, job_id: uuid.UUID, documento_id: uuid.UUID, recorte: dict, siglas) -> None:
+    """Unidade de coleta de um espelho de pasta: baixa todos os arquivos do recorte e
+    fecha o documento (SUCCESS, SEM_DADOS ou FAILED com o motivo)."""
+    rotulo = transparencia.recorte_label(recorte)
+    with SessionLocal() as s:
+        doc = s.get(Documento, documento_id)
+        if doc is None:
+            finish_task_unit(s, job_id)
+            return
+        if doc.status_download == DownloadStatus.SUCCESS:
+            _conclui_se_drenou(s, job_id)
+            return
+    novos = pulados = total = 0
+    falhas: list[str] = []
+    for d in spec.iter_docs(recorte, siglas):
+        if _job_cancelado(job_id):
+            log.info("Job %s cancelado durante o espelho %s %s", job_id, dataset, rotulo)
+            return
+        for tentativa in range(1, 4):
+            try:
+                tam, baixou = _baixa_arquivo_bruto(dataset, d)
+                total += tam
+                novos += baixou
+                pulados += not baixou
+                break
+            except Exception as exc:
+                if tentativa == 3:
+                    log.exception("Arquivo %s falhou apos 3 tentativas", d["url"])
+                    falhas.append(f"{d['nome']}: {str(exc)[:80] or type(exc).__name__}")
+                else:
+                    log.warning("Arquivo %s falhou (tentativa %d/3); repetindo", d["url"], tentativa)
+                    time.sleep(config.DOWNLOAD_DELAY_SECONDS * tentativa * 2)
+        time.sleep(config.DOWNLOAD_DELAY_SECONDS)
+    if falhas:
+        valores = dict(status_download=DownloadStatus.FAILED,
+                       erro=f"{len(falhas)} arquivo(s) não baixaram: " + "; ".join(falhas[:3]))
+    elif novos + pulados == 0:
+        valores = dict(status_download=DownloadStatus.SEM_DADOS)
+    else:
+        agora = datetime.now(timezone.utc)
+        # espelho = pasta de arquivos: nao ha um arquivo unico para linkar no e-mail de avisos
+        valores = dict(status_download=DownloadStatus.SUCCESS, tamanho_bytes=total, downloaded_at=agora,
+                       notificado_em=agora)
+    with SessionLocal() as s:
+        _fecha_documento(s, documento_id, job_id, **valores)
+    log.info("%s %s: %d baixado(s), %d ja estavam, %d falha(s)", dataset, rotulo, novos, pulados, len(falhas))
 
 
 def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes, bool]:
@@ -1565,6 +1645,9 @@ def fetch_dataset_mes(self, payload: dict):
     if _job_cancelado(job_id):
         log.info("Job %s cancelado — coleta %s %s descartada", job_id, dataset, rotulo)
         return
+
+    if spec.bruto:
+        return _fetch_bruto(dataset, spec, job_id, documento_id, recorte, siglas)
 
     # Documentos PDF por orgao (datasets que publicam anexos — ex.:
     # termo/plano de trabalho dos convenios). Independe do dedup do CSV —

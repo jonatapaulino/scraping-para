@@ -1120,6 +1120,9 @@ _DATASET_PT = {
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
     "datasus_sim": "DATASUS — Mortalidade (SIM)", "datasus_sinasc": "DATASUS — Nascidos vivos (SINASC)",
     "datasus_sih": "DATASUS — Internações do SUS (SIH)",
+    "ibge_censo2022": "IBGE — Censo 2022 (microdados)", "ibge_censo2010": "IBGE — Censo 2010 (microdados)",
+    "ibge_pnadc": "IBGE — PNAD Contínua trimestral (microdados)",
+    "ibge_pnadc_doc": "IBGE — PNAD Contínua (documentação e dicionários)",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
 }

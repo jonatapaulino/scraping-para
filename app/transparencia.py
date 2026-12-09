@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import alepa, datasets, datasus, despesas, dpepa, folha, mppa, sigplan, tcm, tjpa
+from app import alepa, datasets, datasus, despesas, dpepa, espelho, folha, mppa, sigplan, tcm, tjpa
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,9 @@ class DatasetSpec:
     iter_docs: Optional[Callable[[dict, Optional[list[str]]], Iterator[dict]]] = None
     # False = fora de "todos os datasets" (volume grande / fonte nao financeira)
     incluir_em_todos: bool = True
+    # True = espelho de arquivos: iter_docs devolve os arquivos a baixar COMO ESTAO (zip, csv...),
+    # sem gerar CSV a partir de linhas
+    bruto: bool = False
 
 
 def _mes_iters(iter_ano_mes):
@@ -179,6 +182,13 @@ DATASETS: dict[str, DatasetSpec] = {
     "datasus_sih": DatasetSpec("datasus_sih", "mes", datasus.sih_periods, datasus.orgaos,
                                datasus.sih_iter, incluir_em_todos=False),
 }
+
+
+# espelhos de pastas publicas (IBGE): arquivos baixados como estao
+for _slug, _f in espelho.FONTES.items():
+    _lp, _lo, _docs = espelho.fabrica(_slug)
+    DATASETS[_slug] = DatasetSpec(_slug, _f["gran"], _lp, _lo, lambda recorte, siglas: iter(()),
+                                  iter_docs=_docs, incluir_em_todos=False, bruto=True)
 
 
 def get_spec(dataset: str) -> DatasetSpec | None:

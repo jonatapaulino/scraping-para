@@ -1,0 +1,128 @@
+"""Espelho de pastas (IBGE): leitura da listagem, regras por orgao e fechamento da coleta."""
+from datetime import datetime, timezone
+
+from app import espelho, tasks, transparencia
+from app.database import SessionLocal, init_db
+from app.models import Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria
+
+falhas = 0
+
+
+def check(cond, msg):
+    global falhas
+    print(("OK   " if cond else "FALHA"), msg)
+    falhas += 0 if cond else 1
+
+
+# --- listagem HTML (Apache) ---
+class _Resp:
+    def __init__(self, texto):
+        self.content = texto.encode("latin-1")
+
+    def raise_for_status(self):
+        pass
+
+
+PAGINA = """<table>
+<tr><td><a href="/Censos/">Parent Directory</a> </td><td>&nbsp;</td><td align="right"> - </td></tr>
+<tr><td><a href="csv/">csv/</a> </td><td align="right">2026-09-14 14:41 </td><td align="right"> - </td></tr>
+<tr><td><a href="15_PA.zip">15_PA.zip</a></td><td align="right">2026-09-14 14:41  </td><td align="right"> 37M </td></tr>
+<tr><td><a href="Todas_as_UFs.zip">Todas_as_UFs.zip</a></td><td align="right">2026-09-14 14:41  </td><td align="right">1.0G </td></tr>
+<tr><td><a href="LEIA%20ME%20%c3%a7.pdf">LEIA ME</a></td><td align="right">2026-09-14 14:41  </td><td align="right">120K </td></tr>
+</table>"""
+
+
+class _Cliente:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get(self, url):
+        return _Resp(PAGINA)
+
+
+espelho.http_client.new_client = lambda **kw: _Cliente()
+itens = espelho.listar("https://x/")
+check([i[0] for i in itens] == ["csv/", "15_PA.zip", "Todas_as_UFs.zip", "LEIA%20ME%20%c3%a7.pdf"],
+      f"listagem: pasta-mae ignorada, nomes percent-encoded: {[i[0] for i in itens]}")
+check([i[1] for i in itens] == [True, False, False, False], "distingue pasta de arquivo")
+check(itens[2][2] == 1024 ** 3 and itens[1][2] == 37 * 1024 ** 2, "tamanhos lidos (M e G)")
+check(espelho._nome_seguro("Áreas de Ponderação.xlsx") == "Areas_de_Ponderacao.xlsx", "nome sem acento nem espaco")
+
+# --- regras: so os arquivos que combinam, sem descer em pastas se nao pedido ---
+arqs = list(espelho.varrer("https://x/", espelho.regra("d/", rx=r"^15_PA\.zip$", sub="csv")))
+check([(a["sub"], a["nome"]) for a in arqs] == [("csv", "15_PA.zip")], f"filtro por nome e pasta de destino: {arqs}")
+check(arqs[0]["url"] == "https://x/d/15_PA.zip", "url completa do arquivo")
+
+# --- orgaos: sem escolher = so os padrao (o Brasil inteiro nao entra sozinho) ---
+espelho.varrer = lambda base, r, *a, **k: iter([{"url": "u/" + r["dir"], "sub": r["sub"], "nome": "a.zip"}])
+sem = {a["orgao"] for a in espelho.arquivos("ibge_censo2022", {}, None)}
+check(sem == {"PA", "DOC"}, f"'todos os orgaos' = Para e documentacao, sem o Brasil inteiro: {sorted(sem)}")
+br = {a["orgao"] for a in espelho.arquivos("ibge_censo2022", {}, ["br"])}
+check(br == {"BR"}, "BR so entra se escolhido")
+check(list(espelho.arquivos("ibge_censo2022", {}, ["XX"])) == [], "orgao desconhecido nao baixa nada")
+pn = list(espelho.arquivos("ibge_pnadc", {"ano": 2019}, None))
+check(pn and pn[0]["sub"] == "2019" and pn[0]["orgao"] == "BR", "PNAD: uma pasta por ano")
+
+# --- registro no sistema ---
+for slug in ("ibge_censo2022", "ibge_censo2010", "ibge_pnadc", "ibge_pnadc_doc"):
+    sp = transparencia.DATASETS.get(slug)
+    check(sp is not None and sp.bruto and not sp.incluir_em_todos and sp.iter_docs is not None,
+          f"{slug} registrado como espelho e fora de 'todos os datasets'")
+
+# --- fechamento: SUCCESS, SEM_DADOS e FAILED com motivo ---
+init_db()
+with SessionLocal() as s:
+    sec = Secretaria(sigla="ESPELHO_T", url_base="https://x.pa.gov.br")
+    s.add(sec)
+    s.flush()
+    job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING, tipo="ibge_censo2022")
+    s.add(job)
+    s.flush()
+    s.add(JobPending(job_id=job.id, pending=3))
+    ids = []
+    for i in range(3):
+        d = Documento(secretaria_id=sec.id, job_id=job.id, status_download=DownloadStatus.PENDING,
+                      url_origem=f"transparencia://ibge_censo2022/snapshot/T{i}")
+        s.add(d)
+        s.flush()
+        ids.append(d.id)
+    s.commit()
+    job_id = job.id
+
+spec = transparencia.DATASETS["ibge_censo2022"]
+tasks.time.sleep = lambda *_: None
+arquivos = [{"url": "u1", "orgao": "PA", "sub": "csv", "nome": "a.zip"}, {"url": "u2", "orgao": "PA", "sub": "csv", "nome": "b.zip"}]
+
+
+def roda(documento_id, docs, baixa):
+    object.__setattr__(spec, "iter_docs", lambda recorte, siglas: iter(docs))
+    tasks._baixa_arquivo_bruto = baixa
+    tasks._fetch_bruto("ibge_censo2022", spec, job_id, documento_id, {}, ["PA"])
+    with SessionLocal() as s:
+        return s.get(Documento, documento_id)
+
+
+ok = roda(ids[0], arquivos, lambda ds, d: (100, d["nome"] == "a.zip"))
+check(ok.status_download == DownloadStatus.SUCCESS and ok.tamanho_bytes == 200 and ok.notificado_em is not None,
+      "tudo certo (1 baixado, 1 que ja estava): SUCCESS, tamanho somado, fora do e-mail de avisos")
+vazio = roda(ids[1], [], lambda ds, d: (0, False))
+check(vazio.status_download == DownloadStatus.SEM_DADOS, "nenhum arquivo no recorte: SEM_DADOS (nao e erro)")
+
+
+def quebra(ds, d):
+    if d["nome"] == "b.zip":
+        raise ValueError("o site devolveu uma pagina em vez do arquivo")
+    return 100, True
+
+
+ruim = roda(ids[2], arquivos, quebra)
+check(ruim.status_download == DownloadStatus.FAILED and "1 arquivo(s)" in (ruim.erro or "") and "b.zip" in ruim.erro,
+      f"um arquivo falhou: FAILED com o motivo: {ruim.erro}")
+with SessionLocal() as s:
+    j = s.get(ScrapingJob, job_id)
+check(j.status == JobStatus.COMPLETED, "ao fechar as 3 unidades o job conclui")
+
+raise SystemExit(1 if falhas else 0)
