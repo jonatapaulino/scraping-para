@@ -1,0 +1,76 @@
+"""DATASUS: descompressao .dbc, leitura do .dbf e filtro por UF/periodo (sem internet)."""
+import struct
+
+from app import datasus, transparencia
+
+falhas = 0
+
+
+def check(cond, msg):
+    global falhas
+    print(("OK   " if cond else "FALHA"), msg)
+    falhas += 0 if cond else 1
+
+
+# --- descompressao: vetor de teste do proprio zlib (contrib/blast) ---
+check(datasus.blast(bytes.fromhex("00048224258f807f")) == b"AIAIAIAIAIAIA", "blast: vetor conhecido do zlib")
+for ruim in (b"", b"\x05\x04\x00", b"\x00\x09\x00\x00"):
+    try:
+        datasus.blast(ruim)
+        check(False, f"fluxo invalido deveria dar erro: {ruim!r}")
+    except ValueError:
+        check(True, f"fluxo invalido recusado: {ruim!r}")
+
+
+# --- .dbf montado a mao (2 campos, 3 registros, 1 apagado) ---
+def faz_dbf(campos, registros):
+    tam_reg = 1 + sum(t for _, t in campos)
+    tam_cab = 32 + 32 * len(campos) + 1
+    cab = bytearray(32)
+    cab[0] = 3
+    cab[4:8] = struct.pack("<I", len(registros))
+    cab[8:10] = struct.pack("<H", tam_cab)
+    cab[10:12] = struct.pack("<H", tam_reg)
+    for nome, tam in campos:
+        d = bytearray(32)
+        d[0:len(nome)] = nome.encode("latin-1")
+        d[11] = ord("C")
+        d[16] = tam
+        cab += d
+    cab += b"\x0d"
+    corpo = b"".join((b"*" if apagado else b" ") + "".join(v.ljust(t) for v, (_, t) in zip(vals, campos)).encode("latin-1")
+                     for apagado, vals in registros)
+    return bytes(cab) + corpo + b"\x1a"
+
+
+DBF = faz_dbf([("CODMUN", 7), ("NOME", 10)], [(False, ("1500107", "Abaetetuba")), (True, ("9999999", "apagado")),
+                                              (False, ("1501402", "Belém"))])
+linhas = list(datasus.linhas_dbf(DBF))
+check(len(linhas) == 2, f"registro apagado e ignorado: {len(linhas)} linhas")
+check(linhas[0] == {"CODMUN": "1500107", "NOME": "Abaetetuba"}, "colunas e valores lidos como texto")
+check(linhas[1]["NOME"] == "Belém", "acento (latin-1) preservado")
+
+# --- recorte por UF e periodo, sem tocar a rede ---
+ARQS = [{"dir": "/d", "nome": "DNPA2020.dbc", "uf": "PA", "ano": 2020, "mes": None},
+        {"dir": "/d", "nome": "DNPA2021.dbc", "uf": "PA", "ano": 2021, "mes": None},
+        {"dir": "/d", "nome": "DNSP2020.dbc", "uf": "SP", "ano": 2020, "mes": None}]
+baixados = []
+datasus._arquivos = lambda slug: ARQS
+datasus._baixa = lambda d, n: baixados.append(n) or b""
+datasus.dbc_para_dbf = lambda dados: DBF
+
+res = list(datasus.linhas("datasus_sinasc", {"ano": 2020}, None))
+check(baixados == ["DNPA2020.dbc"], f"so baixa o arquivo do periodo e da UF permitida: {baixados}")
+check(len(res) == 2 and res[0]["UF_ARQUIVO"] == "PA", "linhas saem com a UF do arquivo")
+check(list(datasus.linhas("datasus_sinasc", {"ano": 2020}, ["SP"])) == [], "UF fora da lista permitida (so PA por ora) nao baixa")
+check(datasus.orgaos() == [{"sigla": "PA", "orgao": "Pará"}], "orgao = UF (por ora so o Pará)")
+check(datasus.periodos("datasus_sinasc") == [{"ano": 2020, "mes": None}, {"ano": 2021, "mes": None}],
+      "periodos: um por ano, so das UFs permitidas")
+
+# --- registro no sistema ---
+for slug, gran in (("datasus_sim", "ano"), ("datasus_sinasc", "ano"), ("datasus_sih", "mes")):
+    spec = transparencia.DATASETS.get(slug)
+    check(spec is not None and spec.granularity == gran and not spec.incluir_em_todos,
+          f"{slug} registrado ({gran}) e fora de 'todos os datasets'")
+
+raise SystemExit(1 if falhas else 0)

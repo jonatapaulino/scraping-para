@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
-from app import alepa, datasets, despesas, dpepa, folha, mppa, sigplan, tcm, tjpa
+from app import alepa, datasets, datasus, despesas, dpepa, folha, mppa, sigplan, tcm, tjpa
 
 
 @dataclass(frozen=True)
@@ -171,6 +171,13 @@ DATASETS: dict[str, DatasetSpec] = {
     "diario_oficial": DatasetSpec("diario_oficial", "ano", datasets.diario_periods,
                                   datasets.diario_orgaos, datasets.diario_iter,
                                   datasets.diario_docs, incluir_em_todos=False),
+    # microdados de saude (DATASUS, FTP publico): um arquivo por ano (SIM, SINASC) ou mes (SIH)
+    "datasus_sim": DatasetSpec("datasus_sim", "ano", datasus.sim_periods, datasus.orgaos,
+                               datasus.sim_iter, incluir_em_todos=False),
+    "datasus_sinasc": DatasetSpec("datasus_sinasc", "ano", datasus.sinasc_periods, datasus.orgaos,
+                                  datasus.sinasc_iter, incluir_em_todos=False),
+    "datasus_sih": DatasetSpec("datasus_sih", "mes", datasus.sih_periods, datasus.orgaos,
+                               datasus.sih_iter, incluir_em_todos=False),
 }
 
 
