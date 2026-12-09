@@ -82,6 +82,22 @@ for slug, gran in (("datasus_sim", "ano"), ("datasus_sinasc", "ano"), ("datasus_
     check(spec is not None and spec.granularity == gran and not spec.incluir_em_todos,
           f"{slug} registrado ({gran}) e fora de 'todos os datasets'")
 
+# --- colunas legiveis: a original fica, a traducao vem ao lado ---
+datasus._mun_cache["tabela"] = {"150140": "Belém - PA", "150080": "Ananindeua - PA"}
+nasc = datasus.enriquecer("datasus_sinasc", {"UF_ARQUIVO": "PA", "SEXO": "2", "RACACOR": "4", "DTNASC": "09071996",
+                                              "CODMUNRES": "1501402", "CODMUNNASC": "1500000", "ESCMAE": "6", "PARTO": "2"})
+check(nasc["SEXO"] == "2" and nasc["SEXO_DESC"] == "Feminino", "a coluna original continua igual e a traducao vem ao lado")
+check(nasc["RACACOR_DESC"] == "Parda" and nasc["PARTO_DESC"] == "Cesário", "raca/cor e tipo de parto traduzidos")
+check(nasc["DTNASC"] == "09071996" and nasc["DTNASC_ISO"] == "1996-07-09", "data no formato AAAA-MM-DD, original preservada")
+check(nasc["CODMUNRES_NOME"] == "Belém - PA", "municipio pelo codigo de 7 digitos do IBGE")
+check(nasc["CODMUNNASC_NOME"] == "", "codigo que nao e municipio fica vazio (sem inventar)")
+check("ESCMAE_DESC" not in nasc, "escolaridade NAO e traduzida (a codificacao mudou ao longo dos anos)")
+sih = datasus.enriquecer("datasus_sih", {"SEXO": "3", "RACA_COR": "03", "DT_INTER": "20240115", "MUNIC_RES": "150080"})
+check(sih["SEXO_DESC"] == "Feminino" and sih["RACA_COR_DESC"] == "Parda", "SIH usa tabela propria (sexo 3 = feminino, raca 03 = parda)")
+check(sih["DT_INTER_ISO"] == "2024-01-15" and sih["MUNIC_RES_NOME"] == "Ananindeua - PA", "SIH: data AAAAMMDD e municipio de 6 digitos")
+check(datasus.enriquecer("datasus_sim", {"DTOBITO": "00000000"})["DTOBITO_ISO"] == "", "data invalida vira vazio")
+check(datasus.enriquecer("outro", {"SEXO": "1"}) == {"SEXO": "1"}, "dado sem traducao passa direto")
+
 # --- o painel aceita anos antigos (DATASUS desde 1979, IBGE desde 1970), nao so a partir de 2016 ---
 ok = FolhaStartRequest(dataset="datasus_sim", ano_ini=1979, mes_ini=1, ano_fim=2024, mes_fim=12)
 check(ok.ano_ini == 1979, "pedido de coleta com ano de 1979 e aceito")
