@@ -1,5 +1,7 @@
 import logging
+import os
 import random
+import ssl
 
 import httpx
 
@@ -19,6 +21,28 @@ JS_APP_MARKERS = ('id="app"', 'id="root"', "__NEXT_DATA__", "ng-app", "data-reac
 
 def _proxy() -> str | None:
     return random.choice(config.PROXY_POOL) if config.PROXY_POOL else None
+
+
+# Hosts publicos que servem o certificado SEM o intermediario (cadeia incompleta): browsers completam
+# sozinhos, este cliente nao. Para eles, o intermediario (conferido contra a raiz publica) e adicionado
+# a verificacao — o HTTPS e o nome do site continuam verificados; nada e desligado.
+_CERTS = os.path.join(os.path.dirname(__file__), "certs")
+CADEIA_EXTRA = {"download.inep.gov.br": os.path.join(_CERTS, "rnp_icpedu_gr46_ov_tls_ca_2025.pem")}
+_ctx_cache: dict = {}
+
+
+def verify_para(url: str):
+    """Contexto SSL para o host da URL (True = verificacao padrao do sistema)."""
+    pem = CADEIA_EXTRA.get(_host(url).split(":")[0])
+    if not pem:
+        return True
+    if pem not in _ctx_cache:
+        ctx = ssl.create_default_context()
+        ctx.load_verify_locations(cafile=pem)
+        # o intermediario fica na loja de confianca: aceita a cadeia que termina nele (ja conferido ate a raiz)
+        ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+        _ctx_cache[pem] = ctx
+    return _ctx_cache[pem]
 
 
 def new_client(**kwargs) -> httpx.Client:
