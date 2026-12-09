@@ -187,6 +187,12 @@ DATASETS: dict[str, DatasetSpec] = {
 }
 
 
+# CNES (cadastro de estabelecimentos de saude) e SIA (producao ambulatorial) do DATASUS: mensais, por UF
+for _slug in datasus.FONTES:
+    if _slug.startswith(("datasus_cnes_", "datasus_sia_")):
+        _lp, _lo, _it = datasus.fabrica(_slug)
+        DATASETS[_slug] = DatasetSpec(_slug, "mes", _lp, _lo, _it, incluir_em_todos=False, orgaos_padrao=("PA",))
+
 # espelhos de pastas publicas (IBGE): arquivos baixados como estao
 for _slug, _f in espelho.FONTES.items():
     _lp, _lo, _docs = espelho.fabrica(_slug)

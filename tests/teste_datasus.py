@@ -48,6 +48,11 @@ def faz_dbf(campos, registros):
 
 DBF = faz_dbf([("CODMUN", 7), ("NOME", 10)], [(False, ("1500107", "Abaetetuba")), (True, ("9999999", "apagado")),
                                               (False, ("1501402", "Belém"))])
+# cabecalho com o terminador zerado (como no CNES/ST): as colunas vem pelo tamanho do cabecalho
+sem_term = bytearray(DBF)
+sem_term[32 + 32 * 2] = 0x00
+check(list(datasus.linhas_dbf(bytes(sem_term)))[0] == {"CODMUN": "1500107", "NOME": "Abaetetuba"},
+      "cabecalho sem o byte terminador (0x0D) tambem e lido")
 linhas = list(datasus.linhas_dbf(DBF))
 check(len(linhas) == 2, f"registro apagado e ignorado: {len(linhas)} linhas")
 check(linhas[0] == {"CODMUN": "1500107", "NOME": "Abaetetuba"}, "colunas e valores lidos como texto")
@@ -97,6 +102,24 @@ check(sih["SEXO_DESC"] == "Feminino" and sih["RACA_COR_DESC"] == "Parda", "SIH u
 check(sih["DT_INTER_ISO"] == "2024-01-15" and sih["MUNIC_RES_NOME"] == "Ananindeua - PA", "SIH: data AAAAMMDD e municipio de 6 digitos")
 check(datasus.enriquecer("datasus_sim", {"DTOBITO": "00000000"})["DTOBITO_ISO"] == "", "data invalida vira vazio")
 check(datasus.enriquecer("outro", {"SEXO": "1"}) == {"SEXO": "1"}, "dado sem traducao passa direto")
+
+# --- CNES e SIA: registrados, mensais, so o Para por padrao; profissionais sem dados pessoais ---
+for slug in ("datasus_cnes_st", "datasus_cnes_lt", "datasus_cnes_eq", "datasus_cnes_pf", "datasus_cnes_sr",
+             "datasus_cnes_ep", "datasus_cnes_hb", "datasus_sia_pa"):
+    sp = transparencia.DATASETS.get(slug)
+    check(sp is not None and sp.granularity == "mes" and sp.orgaos_padrao == ("PA",) and not sp.incluir_em_todos,
+          f"{slug} registrado (mensal, padrao = Para, fora de 'todos os datasets')")
+pf = datasus.enriquecer("datasus_cnes_pf", {"CNES": "0073482", "CODUFMUN": "150140", "CBO": "223405", "CPF_PROF": "{{{|",
+                                            "NOMEPROF": "FULANA DE TAL", "CNS_PROF": "708002878382129", "REGISTRO": "8287"})
+check(not ({"CPF_PROF", "NOMEPROF", "CNS_PROF", "REGISTRO"} & set(pf)), "profissionais: nome, CPF, cartao SUS e registro NAO vao para o CSV")
+check(pf["CBO"] == "223405" and pf["CODUFMUN_NOME"] == "Belém - PA", "profissionais: ocupacao e municipio continuam")
+st = datasus.enriquecer("datasus_cnes_st", {"CNES": "1", "CODUFMUN": "150080"})
+check(st["CODUFMUN_NOME"] == "Ananindeua - PA", "estabelecimentos: municipio pelo nome")
+rx = datasus.FONTES["datasus_cnes_lt"]["padrao"]
+import re as _re
+m = _re.match(rx, "LTPA2410.dbc")
+check(m is not None and m.group("uf") == "PA" and m.group("aa") == "24" and m.group("mes") == "10", "nome do arquivo CNES lido (UF, ano, mes)")
+check(_re.match(datasus.FONTES["datasus_sia_pa"]["padrao"], "PAPA2410.dbc") is not None, "nome do arquivo SIA lido")
 
 # --- o painel aceita anos antigos (DATASUS desde 1979, IBGE desde 1970), nao so a partir de 2016 ---
 ok = FolhaStartRequest(dataset="datasus_sim", ano_ini=1979, mes_ini=1, ano_fim=2024, mes_fim=12)
