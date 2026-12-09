@@ -1118,6 +1118,8 @@ _DATASET_PT = {
     "mppa_despesas": "Despesas por classificação do MPPA",
     "mppa_receitas": "Receitas próprias do MPPA",
     "empenhos_ug": "Empenhos por unidade gestora", "despesas_ug": "Despesas por unidade gestora",
+    "datasus_sim": "DATASUS — Mortalidade (SIM)", "datasus_sinasc": "DATASUS — Nascidos vivos (SINASC)",
+    "datasus_sih": "DATASUS — Internações do SUS (SIH)",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
 }
