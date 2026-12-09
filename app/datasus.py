@@ -53,6 +53,26 @@ FONTES = {
 }
 
 
+# CNES (Cadastro Nacional de Estabelecimentos de Saude): arquivos MENSAIS por UF desde 08/2005.
+# ST estabelecimentos · LT leitos · EQ equipamentos · PF profissionais · SR servicos especializados
+# EP equipes · HB habilitacoes.  SIA/PA: producao ambulatorial (grande: ~1,4 milhao de linhas por mes no Para).
+_CNES = "/dissemin/publicos/CNES/200508_/Dados/"
+for _t in ("ST", "LT", "EQ", "PF", "SR", "EP", "HB"):
+    FONTES[f"datasus_cnes_{_t.lower()}"] = {
+        "dirs": [_CNES + _t],
+        "padrao": r"^" + _t + r"(?P<uf>[A-Z]{2})(?P<aa>\d{2})(?P<mes>\d{2})\.dbc$",
+    }
+FONTES["datasus_sia_pa"] = {
+    "dirs": ["/dissemin/publicos/SIASUS/200801_/Dados"],
+    "padrao": r"^PA(?P<uf>[A-Z]{2})(?P<aa>\d{2})(?P<mes>\d{2})\.dbc$",
+}
+
+# Colunas que identificam PESSOAS e nao servem a analise: ficam FORA do CSV (nome, cartao SUS, CPF e
+# registro no conselho dos profissionais de saude). O restante (ocupacao, vinculo, municipio,
+# estabelecimento) continua.
+DESCARTAR = {"datasus_cnes_pf": ("CPF_PROF", "NOMEPROF", "CNS_PROF", "REGISTRO")}
+
+
 # ---------------------------------------------------------------- descompressao (blast)
 # Port do "blast" do zlib (contrib/blast): PKWARE Data Compression Library.
 _LITLEN = (11, 124, 8, 7, 28, 7, 188, 13, 76, 4, 10, 8, 12, 10, 12, 10, 8, 23, 8, 9, 7, 6, 7, 8, 7, 6, 55, 8, 23,
@@ -162,8 +182,10 @@ def linhas_dbf(dbf: bytes) -> Iterator[dict]:
     """Linhas do .dbf (todas as colunas como texto, sem interpretar tipos — os dados
     do DATASUS trazem datas e numeros fora do padrao)."""
     n_reg, tam_cab, tam_reg = struct.unpack("<IHH", dbf[4:12])
+    # numero de colunas pelo tamanho do cabecalho (32 + 32 por coluna + 1 de terminador): alguns
+    # arquivos (CNES/ST) trazem o byte terminador zerado em vez de 0x0D, entao nao se pode contar com ele
     campos, pos = [], 32
-    while dbf[pos] != 0x0D:
+    for _ in range((tam_cab - 33) // 32):
         nome = dbf[pos:pos + 11].split(b"\x00")[0].decode("latin-1")
         campos.append((nome, dbf[pos + 16]))  # nome, tamanho
         pos += 32
@@ -300,6 +322,10 @@ TRADUCOES = {
     },
 }
 
+for _t in ("st", "lt", "eq", "pf", "sr", "ep", "hb"):
+    TRADUCOES[f"datasus_cnes_{_t}"] = {"codigos": {}, "datas": {}, "municipios": ("CODUFMUN",)}
+TRADUCOES["datasus_sia_pa"] = {"codigos": {}, "datas": {}, "municipios": ("PA_UFMUN", "PA_MUNPCN")}
+
 _mun_cache: dict = {}
 
 
@@ -338,6 +364,8 @@ def _data_iso(valor: str, formato: str) -> str:
 
 def enriquecer(slug: str, row: dict) -> dict:
     """Devolve a linha com as colunas legiveis ao lado das originais."""
+    if slug in DESCARTAR:
+        row = {c: v for c, v in row.items() if c not in DESCARTAR[slug]}
     t = TRADUCOES.get(slug)
     if not t:
         return row
@@ -378,3 +406,8 @@ def sinasc_periods():
 
 def sih_periods():
     return periodos("datasus_sih")
+
+
+def fabrica(slug: str):
+    """(list_periods, list_orgaos, iter_rows) no formato do DatasetSpec."""
+    return (lambda: periodos(slug), orgaos, lambda recorte, siglas: linhas(slug, recorte, siglas))
