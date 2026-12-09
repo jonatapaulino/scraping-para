@@ -1,7 +1,10 @@
 """DATASUS: descompressao .dbc, leitura do .dbf e filtro por UF/periodo (sem internet)."""
 import struct
 
+from pydantic import ValidationError
+
 from app import datasus, transparencia
+from app.schemas import FolhaStartRequest
 
 falhas = 0
 
@@ -78,5 +81,14 @@ for slug, gran in (("datasus_sim", "ano"), ("datasus_sinasc", "ano"), ("datasus_
     spec = transparencia.DATASETS.get(slug)
     check(spec is not None and spec.granularity == gran and not spec.incluir_em_todos,
           f"{slug} registrado ({gran}) e fora de 'todos os datasets'")
+
+# --- o painel aceita anos antigos (DATASUS desde 1979, IBGE desde 1970), nao so a partir de 2016 ---
+ok = FolhaStartRequest(dataset="datasus_sim", ano_ini=1979, mes_ini=1, ano_fim=2024, mes_fim=12)
+check(ok.ano_ini == 1979, "pedido de coleta com ano de 1979 e aceito")
+try:
+    FolhaStartRequest(dataset="datasus_sim", ano_ini=1800, mes_ini=1, ano_fim=2024, mes_fim=12)
+    check(False, "ano absurdo (1800) deveria ser recusado")
+except ValidationError:
+    check(True, "ano absurdo (1800) continua recusado")
 
 raise SystemExit(1 if falhas else 0)
