@@ -38,6 +38,9 @@ class DatasetSpec:
     # True = espelho de arquivos: iter_docs devolve os arquivos a baixar COMO ESTAO (zip, csv...),
     # sem gerar CSV a partir de linhas
     bruto: bool = False
+    # orgaos que valem quando NENHUM e escolhido ("todos os orgaos" no painel). None = todos os da
+    # lista. DATASUS/IBGE: so o Para (e a documentacao); o Brasil inteiro e escolhido de proposito.
+    orgaos_padrao: Optional[tuple] = None
 
 
 def _mes_iters(iter_ano_mes):
@@ -176,11 +179,11 @@ DATASETS: dict[str, DatasetSpec] = {
                                   datasets.diario_docs, incluir_em_todos=False),
     # microdados de saude (DATASUS, FTP publico): um arquivo por ano (SIM, SINASC) ou mes (SIH)
     "datasus_sim": DatasetSpec("datasus_sim", "ano", datasus.sim_periods, datasus.orgaos,
-                               datasus.sim_iter, incluir_em_todos=False),
+                               datasus.sim_iter, incluir_em_todos=False, orgaos_padrao=("PA",)),
     "datasus_sinasc": DatasetSpec("datasus_sinasc", "ano", datasus.sinasc_periods, datasus.orgaos,
-                                  datasus.sinasc_iter, incluir_em_todos=False),
+                                  datasus.sinasc_iter, incluir_em_todos=False, orgaos_padrao=("PA",)),
     "datasus_sih": DatasetSpec("datasus_sih", "mes", datasus.sih_periods, datasus.orgaos,
-                               datasus.sih_iter, incluir_em_todos=False),
+                               datasus.sih_iter, incluir_em_todos=False, orgaos_padrao=("PA",)),
 }
 
 
@@ -188,7 +191,8 @@ DATASETS: dict[str, DatasetSpec] = {
 for _slug, _f in espelho.FONTES.items():
     _lp, _lo, _docs = espelho.fabrica(_slug)
     DATASETS[_slug] = DatasetSpec(_slug, _f["gran"], _lp, _lo, lambda recorte, siglas: iter(()),
-                                  iter_docs=_docs, incluir_em_todos=False, bruto=True)
+                                  iter_docs=_docs, incluir_em_todos=False, bruto=True,
+                                  orgaos_padrao=espelho.orgaos_padrao(_slug))
 
 
 def get_spec(dataset: str) -> DatasetSpec | None:
