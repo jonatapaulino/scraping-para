@@ -70,6 +70,15 @@ for slug in ("ibge_censo2022", "ibge_censo2010", "ibge_pnadc", "ibge_pnadc_doc")
     check(sp is not None and sp.bruto and not sp.incluir_em_todos and sp.iter_docs is not None,
           f"{slug} registrado como espelho e fora de 'todos os datasets'")
 
+# --- "todos os orgaos" = so os padrao (o DATASUS nao vira o Brasil inteiro sem querer) ---
+lista = lambda ano, mes: [{"sigla": "PA"}, {"sigla": "BR"}, {"sigla": "SP"}]
+sem_padrao = transparencia.DatasetSpec("x", "ano", lambda: [], lista, lambda r, s: iter(()))
+com_padrao = transparencia.DatasetSpec("x", "ano", lambda: [], lista, lambda r, s: iter(()), orgaos_padrao=("PA",))
+check([g["sigla"] for g in tasks.orgaos_do_recorte(sem_padrao, 2020, 0)] == ["PA", "BR", "SP"], "sem padrao definido: todos da lista (comportamento antigo)")
+check([g["sigla"] for g in tasks.orgaos_do_recorte(com_padrao, 2020, 0)] == ["PA"], "com padrao (PA): so o Para")
+check(transparencia.DATASETS["datasus_sih"].orgaos_padrao == ("PA",), "DATASUS: padrao = so o Para")
+check(set(transparencia.DATASETS["ibge_censo2022"].orgaos_padrao) == {"PA", "DOC"}, "IBGE Censo 2022: padrao = Para e documentacao (sem o Brasil)")
+
 # --- fechamento: SUCCESS, SEM_DADOS e FAILED com motivo ---
 init_db()
 with SessionLocal() as s:

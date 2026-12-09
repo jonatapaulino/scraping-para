@@ -588,6 +588,15 @@ def _baixa_doc_pdf(dataset: str, doc: dict, seen: Optional[dict] = None) -> bool
     return True
 
 
+def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
+    """Orgaos de uma coleta sem selecao ("todos os orgaos"): os padrao do dado, se ele define,
+    senao todos da lista. Assim o DATASUS/IBGE nao viram o Brasil inteiro sem querer."""
+    orgs = spec.list_orgaos(ano, mes)
+    if spec.orgaos_padrao:
+        orgs = [g for g in orgs if g["sigla"] in spec.orgaos_padrao]
+    return orgs
+
+
 def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     """Baixa UM arquivo de um espelho de pasta, como esta (zip, csv, xls...).
     doc: {'url','orgao','sub','nome'} -> <ORGAO>/<dataset>/<sub>/<nome>.
@@ -1544,7 +1553,7 @@ def discover_dataset(self, payload: dict):
             units += [(recorte, s) for s in _labels(recorte)]
             continue
         try:
-            orgs = spec.list_orgaos(recorte.get("ano", ini[0]), recorte.get("mes") or 0)
+            orgs = orgaos_do_recorte(spec, recorte.get("ano", ini[0]), recorte.get("mes") or 0)
         except Exception:
             orgs = []
         if orgs:

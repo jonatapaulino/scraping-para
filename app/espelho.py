@@ -153,6 +153,10 @@ def orgaos(slug: str) -> list[dict]:
     return [{"sigla": s, "orgao": nome} for s, (nome, _pad, _f) in FONTES[slug]["orgaos"].items()]
 
 
+def orgaos_padrao(slug: str) -> tuple:
+    return tuple(s for s, (_n, pad, _f) in FONTES[slug]["orgaos"].items() if pad)
+
+
 def arquivos(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
     """{'url','orgao','sub','nome'} dos arquivos do recorte. Sem siglas: so os orgaos padrao."""
     fonte = FONTES[slug]
