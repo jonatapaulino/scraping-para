@@ -1,6 +1,4 @@
 """Espelho de pastas (IBGE): leitura da listagem, regras por orgao e fechamento da coleta."""
-from datetime import datetime, timezone
-
 from app import espelho, tasks, transparencia
 from app.database import SessionLocal, init_db
 from app.models import Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria
