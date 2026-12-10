@@ -769,14 +769,14 @@ async function loadFolhaOpcoes() {
       // default: ano corrente inteiro (ou o que houver)
       const ini = o.periodos.findIndex((p) => p.ano === o.periodos[o.periodos.length - 1].ano);
       // microdados de saude: o historico inteiro ja vem selecionado
-      $("folha-de").selectedIndex = (ds.startsWith("datasus_") || ds.startsWith("ibge_")) ? 0 : Math.max(0, ini);
+      $("folha-de").selectedIndex = (ds.startsWith("datasus_") || ds.startsWith("ibge_") || ds.startsWith("inep_")) ? 0 : Math.max(0, ini);
       $("folha-ate").selectedIndex = o.periodos.length - 1;
       // ...mas o periodo que VOCE escolheu tem prioridade: antes, trocar o dataset
       // (ou a recarga automatica) voltava tudo para o ano corrente sem avisar
       restauraPeriodo($("folha-de"), periodoEscolhido.de, "primeiro");
       restauraPeriodo($("folha-ate"), periodoEscolhido.ate, "ultimo");
     }
-    const ehUG = ds.endsWith("_ug") || ds.startsWith("tjpa_") || ds.startsWith("dpepa_") || ds.startsWith("alepa_") || ds.startsWith("tcm_") || ds.startsWith("mppa_") || ds.startsWith("sigplan_") || ds.startsWith("datasus_") || ds.startsWith("ibge_"); // lista propria de unidades gestoras (sem a base de órgãos)
+    const ehUG = ds.endsWith("_ug") || ds.startsWith("tjpa_") || ds.startsWith("dpepa_") || ds.startsWith("alepa_") || ds.startsWith("tcm_") || ds.startsWith("mppa_") || ds.startsWith("sigplan_") || ds.startsWith("datasus_") || ds.startsWith("ibge_") || ds.startsWith("inep_"); // lista propria de unidades gestoras (sem a base de órgãos)
     let base = ehUG ? [] : o.orgaos;
     if (!ehUG && ds !== "*" && ds !== "despesas") {
       try {

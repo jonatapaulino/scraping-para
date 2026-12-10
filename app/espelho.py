@@ -140,10 +140,68 @@ FONTES: dict[str, dict] = {
 }
 
 
+# ---------------------------------------------------------------- INEP / MEC
+# Os microdados do INEP ficam em download.inep.gov.br (HTTPS). Esse servidor nao envia o certificado
+# intermediario; o cliente HTTP do sistema o completa com um certificado publico conferido contra a
+# raiz (http_client.CADEIA_EXTRA) — a verificacao do HTTPS continua ligada. A lista de arquivos vem
+# das paginas de microdados do gov.br.
+INEP_PAGINAS = "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/microdados/"
+_INEP_LINK = re.compile(r"""https://download\.inep\.gov\.br[^"'<> ]+\.(?:zip|rar|7z|csv|xlsx?|pdf|docx?|ods)""", re.I)
+_ANO_NO_NOME = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+_inep_cache: dict = {}
+
+
+def _inep_arquivos(paginas: list) -> list[dict]:
+    """[{'url','nome','ano' (ou None)}] dos arquivos citados nas paginas (cache de 1 hora)."""
+    import time
+    chave = tuple(paginas)
+    hit = _inep_cache.get(chave)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    achados: dict = {}
+    for pg in paginas:
+        with http_client.new_client() as c:
+            resp = c.get(INEP_PAGINAS + pg)
+            resp.raise_for_status()
+            texto = resp.text
+        for link in _INEP_LINK.findall(texto):
+            link = html.unescape(link)
+            nome = _nome_seguro(unquote(link.rsplit("/", 1)[-1]))
+            m = _ANO_NO_NOME.search(nome)
+            achados[link] = {"url": link, "nome": nome, "ano": int(m.group(1)) if m else None}
+    lista = sorted(achados.values(), key=lambda a: (a["ano"] or 0, a["nome"]))
+    _inep_cache[chave] = (time.time(), lista)
+    return lista
+
+
+def _inep(slug: str, nome: str, paginas: list) -> None:
+    FONTES[slug] = {
+        "base": INEP_PAGINAS, "gran": "ano", "paginas": paginas,
+        "orgaos": {"BR": (f"{nome} — Brasil (o estado é uma coluna do arquivo)", True, None)},
+    }
+
+
+_inep("inep_censo_escolar", "Censo Escolar", ["censo-escolar"])
+_inep("inep_censo_superior", "Censo da Educação Superior", ["censo-da-educacao-superior"])
+_inep("inep_enem", "ENEM", ["enem"])
+_inep("inep_saeb", "Saeb", ["saeb"])
+_inep("inep_enade", "Enade", ["enade", "enade-das-licenciaturas"])
+_inep("inep_encceja", "Encceja", ["encceja"])
+_inep("inep_outros", "ANA, IDD, PNERA, TALIS e ENEM por escola", ["ana", "idd", "pnera", "talis", "enem-por-escola"])
+# arquivos sem ano no nome (relatorios de impacto, notas tecnicas, dicionarios soltos)
+FONTES["inep_documentos"] = {
+    "base": INEP_PAGINAS, "gran": "snapshot", "sem_ano": True,
+    "paginas": ["", "censo-escolar", "enem", "saeb", "censo-da-educacao-superior", "enade", "encceja"],
+    "orgaos": {"DOC": ("Documentos, notas técnicas e dicionários do INEP", True, None)},
+}
+
+
 def periodos(slug: str) -> list[dict]:
     fonte = FONTES[slug]
     if fonte["gran"] == "snapshot":
         return []
+    if "paginas" in fonte:
+        return [{"ano": a, "mes": None} for a in sorted({x["ano"] for x in _inep_arquivos(fonte["paginas"]) if x["ano"]})]
     anos = sorted(int(unquote(h).rstrip("/")) for h, pasta, _ in listar(fonte["base"] + PNADC)
                   if pasta and re.fullmatch(r"\d{4}/?", unquote(h)))
     return [{"ano": a, "mes": None} for a in anos]
@@ -161,6 +219,17 @@ def arquivos(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]
     """{'url','orgao','sub','nome'} dos arquivos do recorte. Sem siglas: so os orgaos padrao."""
     fonte = FONTES[slug]
     todos = fonte["orgaos"]
+    if "paginas" in fonte:
+        escolhidos = [str(x).upper() for x in siglas] if siglas else list(todos)
+        if not set(escolhidos) & set(todos):
+            return
+        for a in _inep_arquivos(fonte["paginas"]):
+            if fonte.get("sem_ano"):
+                if a["ano"] is None:
+                    yield {"url": a["url"], "orgao": "DOC", "sub": "", "nome": a["nome"]}
+            elif a["ano"] == recorte.get("ano"):
+                yield {"url": a["url"], "orgao": "BR", "sub": str(a["ano"]), "nome": a["nome"]}
+        return
     escolhidos = [str(s).upper() for s in siglas] if siglas else [s for s, (_n, pad, _f) in todos.items() if pad]
     for sigla in escolhidos:
         if sigla not in todos:

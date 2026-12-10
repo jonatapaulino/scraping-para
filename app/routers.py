@@ -1127,6 +1127,10 @@ _DATASET_PT = {
     "ibge_censo2022": "IBGE — Censo 2022 (microdados)", "ibge_censo2010": "IBGE — Censo 2010 (microdados)",
     "ibge_pnadc": "IBGE — PNAD Contínua trimestral (microdados)",
     "ibge_pnadc_doc": "IBGE — PNAD Contínua (documentação e dicionários)",
+    "inep_censo_escolar": "INEP — Censo Escolar (microdados)", "inep_censo_superior": "INEP — Censo da Educação Superior (microdados)",
+    "inep_enem": "INEP — ENEM (microdados)", "inep_saeb": "INEP — Saeb (microdados)", "inep_enade": "INEP — Enade (microdados)",
+    "inep_encceja": "INEP — Encceja (microdados)", "inep_outros": "INEP — ANA, IDD, PNERA, TALIS e ENEM por escola",
+    "inep_documentos": "INEP — documentos, notas técnicas e dicionários",
     "refazer": "Nova tentativa das falhas",
     "drive": "Envio para o Google Drive",
 }

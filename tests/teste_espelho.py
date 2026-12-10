@@ -79,6 +79,40 @@ check([g["sigla"] for g in tasks.orgaos_do_recorte(com_padrao, 2020, 0)] == ["PA
 check(transparencia.DATASETS["datasus_sih"].orgaos_padrao == ("PA",), "DATASUS: padrao = so o Para")
 check(set(transparencia.DATASETS["ibge_censo2022"].orgaos_padrao) == {"PA", "DOC"}, "IBGE Censo 2022: padrao = Para e documentacao (sem o Brasil)")
 
+# --- INEP: lista de arquivos pela pagina do gov.br e certificado intermediario so para o host do INEP ---
+import ssl
+from app import http_client
+
+PAGINA_INEP = """<a href="https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2023.zip">2023</a>
+<a href="https://download.inep.gov.br/dados_abertos/microdados_censo_escolar_2022.zip">2022</a>
+<a href="https://download.inep.gov.br/microdados/RIPD_dos_microdados_do_Enem.pdf">RIPD</a>
+<a href="https://outro.site/arquivo_2023.zip">de fora</a>"""
+
+
+class _ClienteInep(_Cliente):
+    def get(self, url):
+        r = _Resp(PAGINA_INEP)
+        r.text = PAGINA_INEP
+        return r
+
+
+espelho.http_client.new_client = lambda **kw: _ClienteInep()
+espelho._inep_cache.clear()
+check([p["ano"] for p in espelho.periodos("inep_censo_escolar")] == [2022, 2023], "INEP: um periodo por ano achado na pagina")
+arq = list(espelho.arquivos("inep_censo_escolar", {"ano": 2023}, None))
+check(len(arq) == 1 and arq[0]["nome"] == "microdados_censo_escolar_2023.zip" and arq[0]["sub"] == "2023" and arq[0]["orgao"] == "BR",
+      f"INEP: so os arquivos do ano pedido, em BR/<ano>: {arq}")
+check(arq[0]["url"].startswith("https://"), "INEP: o download e por HTTPS (nada de http)")
+doc = list(espelho.arquivos("inep_documentos", {}, None))
+check([d["nome"] for d in doc] == ["RIPD_dos_microdados_do_Enem.pdf"], "INEP: arquivos sem ano vao para os documentos, e link de outro site e ignorado")
+
+ctx = http_client.verify_para("https://download.inep.gov.br/dados_abertos/x.zip")
+check(isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname,
+      "INEP: contexto proprio, com a verificacao do certificado e do nome do site LIGADA")
+check(http_client.verify_para("https://www.ibge.gov.br/x") is True, "outros sites: verificacao padrao, sem contexto especial")
+nomes_na_loja = {dict(t[0] for t in c["subject"]).get("commonName") for c in ctx.get_ca_certs()}
+check("RNP ICPEdu GR46 OV TLS CA 2025" in nomes_na_loja, "INEP: o certificado intermediario esta na loja de confianca do contexto")
+
 # --- fechamento: SUCCESS, SEM_DADOS e FAILED com motivo ---
 init_db()
 with SessionLocal() as s:

@@ -482,7 +482,7 @@ def _cabecalho_remoto(url: str) -> tuple[int | None, datetime | None]:
     """Tamanho e data de modificacao informados pelo site, SEM baixar o arquivo
     (requisicao HEAD). (None, None) se o site nao informa ou recusa HEAD."""
     try:
-        with http_client.new_client(timeout=15) as c:
+        with http_client.new_client(timeout=15, verify=http_client.verify_para(url)) as c:
             resp = c.head(url)
         if resp.status_code >= 400:
             return None, None
@@ -607,7 +607,8 @@ def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     tam_local = storage.tamanho(rel)
     if tam_local is not None and tam_remoto is not None and tam_local == tam_remoto:
         return tam_local, False
-    with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp, http_client.new_client() as c:
+    with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp, \
+            http_client.new_client(verify=http_client.verify_para(doc["url"])) as c:
         size, esperado, primeiros = 0, None, b""
         with c.stream("GET", doc["url"]) as resp:
             resp.raise_for_status()
