@@ -106,6 +106,13 @@ check(arq[0]["url"].startswith("https://"), "INEP: o download e por HTTPS (nada 
 doc = list(espelho.arquivos("inep_documentos", {}, None))
 check([d["nome"] for d in doc] == ["RIPD_dos_microdados_do_Enem.pdf"], "INEP: arquivos sem ano vao para os documentos, e link de outro site e ignorado")
 
+PAGINA_INEP = """<a href="https://download.inep.gov.br/microdados/2005_a_2015/microdados_enem_por_escola.zip">x</a>
+<a href="https://download.inep.gov.br/microdados/2019/nota_tecnica.pdf">nota</a>"""
+espelho._inep_cache.clear()
+check([p["ano"] for p in espelho.periodos("inep_outros")] == [2005], "INEP: sem ano no nome, o arquivo compactado usa o ano da pasta")
+check([d["nome"] for d in espelho.arquivos("inep_documentos", {}, None)] == ["nota_tecnica.pdf"],
+      "INEP: documento sem ano no nome continua nos documentos, mesmo em pasta com ano")
+
 ctx = http_client.verify_para("https://download.inep.gov.br/dados_abertos/x.zip")
 check(isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname,
       "INEP: contexto proprio, com a verificacao do certificado e do nome do site LIGADA")
