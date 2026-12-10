@@ -63,6 +63,7 @@ ARQS = [{"dir": "/d", "nome": "DNPA2020.dbc", "uf": "PA", "ano": 2020, "mes": No
         {"dir": "/d", "nome": "DNPA2021.dbc", "uf": "PA", "ano": 2021, "mes": None},
         {"dir": "/d", "nome": "DNSP2020.dbc", "uf": "SP", "ano": 2020, "mes": None}]
 baixados = []
+_arquivos_real = datasus._arquivos
 datasus._arquivos = lambda slug: ARQS
 datasus._baixa = lambda d, n: baixados.append(n) or b""
 datasus.dbc_para_dbf = lambda dados: DBF
@@ -120,6 +121,23 @@ import re as _re
 m = _re.match(rx, "LTPA2410.dbc")
 check(m is not None and m.group("uf") == "PA" and m.group("aa") == "24" and m.group("mes") == "10", "nome do arquivo CNES lido (UF, ano, mes)")
 check(_re.match(datasus.FONTES["datasus_sia_pa"]["padrao"], "PAPA2410.dbc") is not None, "nome do arquivo SIA lido")
+
+# --- SIA em partes (SP, MG, RJ) e "BR" virando uma coleta por UF ---
+from app import tasks
+
+sp_dir = ["PASP2410a.dbc", "PASP2410b.dbc", "PASP2410c.dbc", "PAPA2410.dbc", "ABAC2410.dbc"]
+_listagem, _arquivos_falso = datasus._listagem, datasus._arquivos
+datasus._arquivos, datasus._listagem = _arquivos_real, lambda d: sp_dir
+nomes = [a["nome"] for a in datasus._arquivos("datasus_sia_pa")]
+check(nomes == ["PAPA2410.dbc", "PASP2410a.dbc", "PASP2410b.dbc", "PASP2410c.dbc"], f"SIA: todas as partes entram, em ordem: {nomes}")
+datasus._listagem, datasus._arquivos = _listagem, _arquivos_falso
+
+spec = transparencia.DATASETS["datasus_sia_pa"]
+br = tasks.expande_grupos(spec, ["BR"])
+check(len(br) == 27 and "SP" in br and "BR" not in br, f"BR vira uma coleta por UF: {len(br)}")
+check(len(tasks.expande_grupos(spec, ["PA", "BR"])) == 27, "PA + BR nao repete o Para")
+check(tasks.expande_grupos(spec, ["PA"]) == ["PA"], "so o Para continua so o Para")
+check(tasks.expande_grupos(transparencia.DATASETS["folha"], ["BR"]) == ["BR"], "dados sem grupo nao mudam")
 
 # --- o painel aceita anos antigos (DATASUS desde 1979, IBGE desde 1970), nao so a partir de 2016 ---
 ok = FolhaStartRequest(dataset="datasus_sim", ano_ini=1979, mes_ini=1, ano_fim=2024, mes_fim=12)

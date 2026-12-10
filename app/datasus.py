@@ -64,7 +64,8 @@ for _t in ("ST", "LT", "EQ", "PF", "SR", "EP", "HB"):
     }
 FONTES["datasus_sia_pa"] = {
     "dirs": ["/dissemin/publicos/SIASUS/200801_/Dados"],
-    "padrao": r"^PA(?P<uf>[A-Z]{2})(?P<aa>\d{2})(?P<mes>\d{2})\.dbc$",
+    # SP, MG, RJ... publicam o mes em partes (PASP2410a, b, c): todas entram no mesmo CSV
+    "padrao": r"^PA(?P<uf>[A-Z]{2})(?P<aa>\d{2})(?P<mes>\d{2})(?P<parte>[a-z]?)\.dbc$",
 }
 
 # Colunas que identificam PESSOAS e nao servem a analise: ficam FORA do CSV (nome, cartao SUS, CPF e
@@ -247,8 +248,8 @@ def _arquivos(slug: str) -> list[dict]:
                 ano, mes = int(g["ano"]), None
                 if ano < 100:  # ano com 2 digitos (arquivos antigos): 79..99 = 1979..1999
                     ano += 1900
-            achados[(uf, ano, mes)] = {"dir": d, "nome": nome, "uf": uf, "ano": ano, "mes": mes}
-    return list(achados.values())
+            achados[(uf, ano, mes, (g.get("parte") or "").lower())] = {"dir": d, "nome": nome, "uf": uf, "ano": ano, "mes": mes}
+    return [achados[k] for k in sorted(achados, key=lambda k: (k[0], k[1], k[2] or 0, k[3]))]
 
 
 def periodos(slug: str) -> list[dict]:
