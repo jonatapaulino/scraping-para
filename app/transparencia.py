@@ -17,7 +17,7 @@ Sigla (ou nome, conforme o dataset) e a chave estavel de filtro de orgao —
 ids mudam por competencia e por API."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Callable, Iterator, Optional
 
@@ -41,6 +41,9 @@ class DatasetSpec:
     # orgaos que valem quando NENHUM e escolhido ("todos os orgaos" no painel). None = todos os da
     # lista. DATASUS/IBGE: so o Para (e a documentacao); o Brasil inteiro e escolhido de proposito.
     orgaos_padrao: Optional[tuple] = None
+    # orgao "grupo" que vira uma coleta por membro (DATASUS: BR -> um arquivo por UF, em vez de um
+    # CSV unico do Brasil inteiro, que ficaria com muitos GB e recomecaria do zero a cada falha)
+    grupos: Optional[dict] = None
 
 
 def _mes_iters(iter_ano_mes):
@@ -199,6 +202,11 @@ for _slug, _f in espelho.FONTES.items():
     DATASETS[_slug] = DatasetSpec(_slug, _f["gran"], _lp, _lo, lambda recorte, siglas: iter(()),
                                   iter_docs=_docs, incluir_em_todos=False, bruto=True,
                                   orgaos_padrao=espelho.orgaos_padrao(_slug))
+
+
+# DATASUS: escolher "BR" = todas as UFs, cada uma no seu arquivo
+for _slug in [s for s in DATASETS if s.startswith("datasus_")]:
+    DATASETS[_slug] = replace(DATASETS[_slug], grupos={"BR": tuple(sorted(datasus.UFS))})
 
 
 def get_spec(dataset: str) -> DatasetSpec | None:

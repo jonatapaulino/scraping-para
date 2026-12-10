@@ -597,6 +597,11 @@ def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
     return orgs
 
 
+def expande_grupos(spec, siglas: list[str]) -> list[str]:
+    """Troca um orgao "grupo" pelos membros (DATASUS: BR -> cada UF), sem repetir."""
+    return list(dict.fromkeys(m for s in siglas for m in (spec.grupos or {}).get(s, (s,))))
+
+
 def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     """Baixa UM arquivo de um espelho de pasta, como esta (zip, csv, xls...).
     doc: {'url','orgao','sub','nome'} -> <ORGAO>/<dataset>/<sub>/<nome>.
@@ -1541,6 +1546,8 @@ def discover_dataset(self, payload: dict):
     # e cada orgao custaria uma varredura completa) — a selecao inteira vai
     # numa unica unidade ("A+B+C") e o fetch filtra client-side.
     sel = [str(s).upper() for s in orgaos] if orgaos else None
+    if sel:
+        sel = expande_grupos(spec, sel)
 
     def _labels(recorte: dict) -> list[str]:
         """Traduz a selecao pro rotulo do dataset (sigla vs nome oficial)."""
