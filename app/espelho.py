@@ -168,6 +168,9 @@ def _inep_arquivos(paginas: list) -> list[dict]:
             link = html.unescape(link)
             nome = _nome_seguro(unquote(link.rsplit("/", 1)[-1]))
             m = _ANO_NO_NOME.search(nome)
+            if not m and nome.lower().endswith((".zip", ".rar", ".7z")):
+                # sem ano no nome: vale o da pasta (".../2005_a_2015/microdados_enem_por_escola.zip")
+                m = _ANO_NO_NOME.search(unquote(link.rsplit("/", 2)[-2]))
             achados[link] = {"url": link, "nome": nome, "ano": int(m.group(1)) if m else None}
     lista = sorted(achados.values(), key=lambda a: (a["ano"] or 0, a["nome"]))
     _inep_cache[chave] = (time.time(), lista)
