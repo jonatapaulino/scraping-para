@@ -24,6 +24,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError as SAOperationalError
 from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
+from sqlalchemy.orm import aliased
+
 from app import auto_dados, broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
 from app.celery_app import celery
 from app.database import SessionLocal, init_db
@@ -1235,13 +1237,22 @@ _FIM_DA_FILA = {
 
 @celery.task
 def avancar_fila():
-    """Beat (a cada minuto) + logo apos o painel enfileirar: roda a fila de
-    coletas UMA por vez. Se a atual terminou, registra o resultado e dispara a
-    proxima. Fica no worker-control (1 processo): nunca duas ao mesmo tempo."""
+    """Beat (a cada minuto) + logo apos o painel enfileirar: roda a fila de coletas.
+
+    Duas faixas, cada uma com UMA coleta por vez: a automatica (diarios,
+    `prioridade`) e a manual. Assim uma coleta manual de dias nao segura a
+    atualizacao diaria. Fica no worker-control (1 processo): nunca duas
+    execucoes desta funcao ao mesmo tempo."""
+    return "; ".join(f"{nome}: {_avanca_faixa(flag)}" for nome, flag in (("automatica", True), ("manual", False)))
+
+
+def _avanca_faixa(prioridade: bool) -> str:
+    """Se a coleta atual da faixa terminou, registra o resultado e dispara a proxima."""
     agora = datetime.now(timezone.utc)
     with SessionLocal() as s:
         atual = s.execute(
-            select(ColetaFila).where(ColetaFila.status == "RODANDO").order_by(ColetaFila.id).limit(1)
+            select(ColetaFila).where(ColetaFila.status == "RODANDO", ColetaFila.prioridade == prioridade)
+            .order_by(ColetaFila.id).limit(1)
         ).scalar_one_or_none()
         if atual is not None:
             job = s.get(ScrapingJob, atual.job_id) if atual.job_id else None
@@ -1254,7 +1265,7 @@ def avancar_fila():
 
         while True:
             prox = s.execute(
-                select(ColetaFila).where(ColetaFila.status == "AGUARDANDO")
+                select(ColetaFila).where(ColetaFila.status == "AGUARDANDO", ColetaFila.prioridade == prioridade)
                 .order_by(ColetaFila.id).limit(1)
             ).scalar_one_or_none()
             if prox is None:
@@ -1268,7 +1279,7 @@ def avancar_fila():
             try:
                 job = start_dataset_job(
                     s, prox.dataset, prox.ano_ini, prox.mes_ini, prox.ano_fim, prox.mes_fim,
-                    orgaos, prox.force,
+                    orgaos, prox.force, prioridade=prioridade,
                 )
             except Exception as exc:
                 # nao trava a fila: marca este item e tenta o seguinte
@@ -1357,14 +1368,15 @@ def dispatch_dados_painel():
     n = 0
     with SessionLocal() as s:
         na_fila = set(s.execute(
-            select(ColetaFila.dataset).where(ColetaFila.status.in_(("AGUARDANDO", "RODANDO")))
+            select(ColetaFila.dataset).where(ColetaFila.status.in_(("AGUARDANDO", "RODANDO")),
+                                             ColetaFila.prioridade.is_(True))
         ).scalars())
         for slug in cfg["datasets"]:
             spec = transparencia.DATASETS.get(slug)
             if spec is None or slug in na_fila or auto_dados.freq_do(cfg, slug) not in vencidas:
                 continue
             ai, mi, af, mf = auto_dados.periodo(spec.granularity, agora)
-            s.add(ColetaFila(dataset=slug, ano_ini=ai, mes_ini=mi, ano_fim=af, mes_fim=mf, force=True))
+            s.add(ColetaFila(dataset=slug, ano_ini=ai, mes_ini=mi, ano_fim=af, mes_fim=mf, force=True, prioridade=True))
             n += 1
         s.commit()
     log.info("Atualizacao automatica: %d dado(s) na fila", n)
@@ -1386,11 +1398,20 @@ def reconcile_stalled():
     job_cutoff = now - timedelta(hours=config.JOB_STALL_HOURS)
 
     with SessionLocal() as s:
+        # coleta grande (DATASUS do Brasil: milhares de partes, dias na fila): enquanto o mesmo job
+        # segue baixando, a parte que espera a vez NAO esta perdida
+        outro = aliased(Documento)
+        job_andando = (
+            select(outro.id)
+            .where(outro.job_id == Documento.job_id, outro.downloaded_at >= doc_cutoff)
+            .exists()
+        )
         rows = s.execute(
             select(Documento.id, Documento.job_id)
             .where(
                 Documento.status_download == DownloadStatus.PENDING,
                 Documento.created_at < doc_cutoff,
+                ~job_andando,
             )
             .limit(500)
         ).all()
@@ -1481,7 +1502,7 @@ def get_or_create_transparencia(session) -> Secretaria:
 
 def start_dataset_job(
     session, dataset: str, ano_ini: int, mes_ini: int, ano_fim: int, mes_fim: int,
-    orgaos: list[str] | None, force: bool = False,
+    orgaos: list[str] | None, force: bool = False, prioridade: bool = False,
 ) -> ScrapingJob:
     """Cria job de coleta num dataset da transparencia e enfileira a
     enumeracao dos meses no intervalo."""
@@ -1497,6 +1518,7 @@ def start_dataset_job(
             "secretaria_id": str(sec.id),
             "dataset": dataset,
             "ano_ini": ano_ini, "mes_ini": mes_ini,
+            "prioridade": prioridade,
             "ano_fim": ano_fim, "mes_fim": mes_fim,
             "orgaos": orgaos,
             "force": force,
@@ -1638,7 +1660,7 @@ def discover_dataset(self, payload: dict):
                     args=[{
                         "documento_id": str(d), "job_id": str(job_id),
                         "dataset": dataset, "recorte": r, "orgao": o,
-                    }]
+                    }], queue=config.Q_DISCOVERY if payload.get("prioridade") else config.Q_DOWNLOAD
                 ),
                 lambda d=doc_id: s.execute(
                     update(Documento)
