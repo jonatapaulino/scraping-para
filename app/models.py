@@ -131,6 +131,8 @@ class ColetaFila(Base):
     mes_fim: Mapped[int] = mapped_column(Integer)
     orgaos_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # None = todos
     force: Mapped[bool] = mapped_column(Boolean, default=False)
+    # True = atualizacao automatica (diarios): tem faixa propria na fila, nao espera as coletas manuais
+    prioridade: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # AGUARDANDO -> RODANDO -> CONCLUIDA | FALHOU | CANCELADA
     status: Mapped[str] = mapped_column(String(12), default="AGUARDANDO", index=True)
     job_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)

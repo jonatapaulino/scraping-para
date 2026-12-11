@@ -938,7 +938,7 @@ def listar_fila(s: Session = Depends(get_session)):
         out.append({
             "id": i.id,
             "dataset": i.dataset,
-            "nome": _DATASET_PT.get(i.dataset, i.dataset),
+            "nome": _DATASET_PT.get(i.dataset, i.dataset) + (" (automática)" if i.prioridade else ""),
             "periodo": (
                 "sem período (inventário atual)"
                 if getattr(transparencia.get_spec(i.dataset), "granularity", "") == "snapshot"

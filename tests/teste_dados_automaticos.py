@@ -73,6 +73,7 @@ with SessionLocal() as s:
     itens = s.query(ColetaFila).all()
 check(r == 2 and len(itens) == 2, f"2 dados na fila (o desconhecido e ignorado): {r}")
 check(all(i.force for i in itens), "entra com recoletar ligado (reconfere o periodo)")
+check(all(i.prioridade for i in itens), "entra na faixa automatica (passa na frente das coletas manuais)")
 check(tasks.dispatch_dados_painel() == "nao e a hora", "segunda chamada no mesmo horario nao enfileira de novo")
 
 # --- frequencia por dado: diarias todo dia, o resto no dia 1 ---
