@@ -1660,7 +1660,9 @@ def discover_dataset(self, payload: dict):
                     args=[{
                         "documento_id": str(d), "job_id": str(job_id),
                         "dataset": dataset, "recorte": r, "orgao": o,
-                    }], queue=config.Q_DISCOVERY if payload.get("prioridade") else config.Q_DOWNLOAD
+                    }],
+                    # diarios: fila de descoberta (quase vazia), para nao esperar atras de uma coleta manual enorme
+                    **({"queue": config.Q_DISCOVERY} if payload.get("prioridade") else {})
                 ),
                 lambda d=doc_id: s.execute(
                     update(Documento)
