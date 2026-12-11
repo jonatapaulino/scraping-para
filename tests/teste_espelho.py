@@ -156,6 +156,13 @@ def roda(documento_id, docs, baixa):
 ok = roda(ids[0], arquivos, lambda ds, d: (100, d["nome"] == "a.zip"))
 check(ok.status_download == DownloadStatus.SUCCESS and ok.tamanho_bytes == 200 and ok.notificado_em is not None,
       "tudo certo (1 baixado, 1 que ja estava): SUCCESS, tamanho somado, fora do e-mail de avisos")
+# acima de 2 GB (Censo 2022 do Brasil): antes estourava a coluna INTEGER
+with SessionLocal() as s:
+    grande_id = s.get(Documento, ids[0]).id
+    s.get(Documento, grande_id).tamanho_bytes = 4_200_000_000
+    s.commit()
+with SessionLocal() as s:
+    check(s.get(Documento, grande_id).tamanho_bytes == 4_200_000_000, "tamanho acima de 2 GB e gravado (coluna BIGINT)")
 vazio = roda(ids[1], [], lambda ds, d: (0, False))
 check(vazio.status_download == DownloadStatus.SEM_DADOS, "nenhum arquivo no recorte: SEM_DADOS (nao e erro)")
 
