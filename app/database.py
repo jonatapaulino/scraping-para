@@ -84,6 +84,16 @@ def _migrate() -> None:
         if tipo_mp and tipo_mp != "text":
             conn.execute(text("ALTER TABLE documento ALTER COLUMN minio_path TYPE TEXT"))
             log.info("Coluna documento.minio_path ampliada para TEXT")
+        # tamanho_bytes era INTEGER (ate 2 GB): o Censo 2022 do Brasil estourava ao gravar
+        tipo_tam = conn.execute(
+            text(
+                "SELECT data_type FROM information_schema.columns "
+                "WHERE table_name = 'documento' AND column_name = 'tamanho_bytes'"
+            )
+        ).scalar_one_or_none()
+        if tipo_tam == "integer":
+            conn.execute(text("ALTER TABLE documento ALTER COLUMN tamanho_bytes TYPE BIGINT"))
+            log.info("Coluna documento.tamanho_bytes ampliada para BIGINT")
     models.Base.metadata.create_all(engine)
     # Valores novos nos enums nativos do Postgres (create_all nao altera tipos
     # existentes). ADD VALUE nao roda dentro de transacao em versoes antigas -> AUTOCOMMIT.

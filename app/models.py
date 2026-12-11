@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, Uuid, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, Uuid, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -99,7 +99,8 @@ class Documento(Base):
     hash_sha256: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     # TEXT: caminhos de dataset/anexo podem passar de 255 (antes: erro no UPDATE)
     minio_path: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tamanho_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # BIGINT: uma coleta de espelho soma varios arquivos e passa de 2 GB (Censo 2022 do Brasil = 4 GB)
+    tamanho_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     magic_byte_valido: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     status_download: Mapped[DownloadStatus] = mapped_column(
         Enum(DownloadStatus), default=DownloadStatus.PENDING, index=True
