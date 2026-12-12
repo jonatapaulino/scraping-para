@@ -1,7 +1,7 @@
 """Estimativa de tamanho antes de enfileirar: DATASUS pelos arquivos na fonte, o resto pelo historico."""
 from app import datasus, estimativa, guarda_disco, transparencia
 from app.database import SessionLocal, init_db
-from app.models import Documento, DownloadStatus, Secretaria
+from app.models import Documento, DownloadStatus, JobStatus, ScrapingJob, Secretaria
 from app.schemas import FolhaStartRequest
 
 falhas = 0
@@ -70,9 +70,12 @@ with SessionLocal() as s:
     sec = Secretaria(sigla="EST_T", url_base="https://x.pa.gov.br")
     s.add(sec)
     s.flush()
+    job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.COMPLETED, tipo="teste_est")
+    s.add(job)
+    s.flush()
     for org, st, tam in (("A", DownloadStatus.SUCCESS, 100 * MB), ("B", DownloadStatus.SUCCESS, 300 * MB),
                          ("X", DownloadStatus.SEM_DADOS, None)):
-        s.add(Documento(secretaria_id=sec.id, status_download=st, tamanho_bytes=tam,
+        s.add(Documento(secretaria_id=sec.id, job_id=job.id, status_download=st, tamanho_bytes=tam,
                         url_origem=f"transparencia://teste_est/snapshot/{org}"))
     s.commit()
 with SessionLocal() as s:
