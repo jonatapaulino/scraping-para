@@ -15,7 +15,7 @@
   try { _tema = localStorage.getItem("tema") || "auto"; } catch (e) {}
   aplicarTema(_tema);
 </script>
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <div class="app">
@@ -294,17 +294,20 @@
     <p class="hint" id="auto-estado">verificando…</p>
 
     <div class="ag-config">
-      <label>Frequência padrão
-        <select id="auto-freq">
-          <option value="diaria">todo dia</option>
-          <option value="semanal">toda segunda-feira</option>
-          <option value="mensal" selected>todo dia 1 do mês</option>
-        </select>
-      </label>
-      <label>Horário (Belém)
+      <label>Horário das atualizações (Belém)
         <input id="auto-hora" type="time" value="03:00">
       </label>
-      <p class="hint">Cada dado pode ter a sua frequência: escolha ao lado dele ou deixe “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia. A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
+      <label>Mudar a frequência de todos os marcados
+        <span class="ag-aplicar">
+          <select id="auto-lote">
+            <option value="diaria">todo dia</option>
+            <option value="semanal">toda segunda-feira</option>
+            <option value="mensal">todo dia 1 do mês</option>
+          </select>
+          <button id="auto-lote-btn" class="mini" type="button">aplicar</button>
+        </span>
+      </label>
+      <p class="hint"><b>Cada dado tem a sua própria frequência</b>, na lista abaixo (à direita de cada nome). Só vale para os que estão marcados. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia. A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
     </div>
 
     <div class="ag-barra">
@@ -469,6 +472,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=35"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>

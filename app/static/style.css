@@ -378,3 +378,9 @@ td input[type="checkbox"], td input[type="time"] { vertical-align: middle; }
 #sec-form { flex-wrap: wrap; align-items: center; }
 #sec-form input { min-width: 0; }
 #sec-url { flex: 1 1 240px; }
+
+/* agendamentos: sem "frequencia padrao" — a frequencia aparece em cada linha */
+.ag-aplicar { display: flex; gap: 8px; align-items: center; }
+.ag-aplicar select { flex: 1; min-width: 0; }
+.ag-item select { width: 128px; }
+.ag-item:not(:has(.auto-ck:checked)) .auto-f { opacity: .45; }

@@ -1114,17 +1114,17 @@ document.addEventListener("visibilitychange", () => {
 async function loadAuto() {
   try {
     const c = await api("/dados-automaticos");
-    $("auto-freq").value = c.frequencia;
     $("auto-hora").value = c.hora;
     $("auto-ativa").checked = !!c.ativa;
     const marcados = new Set(c.datasets);
     autoSugestao = c.sugestao_diaria || [];
     const esp = c.frequencias || {};
     const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
+    const atual = (slug) => esp[slug] || c.frequencia;  // sempre mostra a frequencia REAL do dado
     $("auto-lista").innerHTML = c.disponiveis.map((d) =>
       `<div class="ag-item"><label title="${esc(d.nome)}"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> <span>${esc(d.nome)}</span></label>` +
-      `<select class="auto-f" data-slug="${esc(d.slug)}" title="Frequência deste dado">${opt("", "padrão", esp[d.slug] || "")}${opt("diaria", "todo dia", esp[d.slug])}` +
-      `${opt("semanal", "segunda", esp[d.slug])}${opt("mensal", "dia 1", esp[d.slug])}</select></div>`
+      `<select class="auto-f" data-slug="${esc(d.slug)}" title="Com que frequência este dado é atualizado">${opt("diaria", "todo dia", atual(d.slug))}` +
+      `${opt("semanal", "toda segunda", atual(d.slug))}${opt("mensal", "dia 1 do mês", atual(d.slug))}</select></div>`
     ).join("");
     const nome = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" };
     const cont = {};
@@ -1144,13 +1144,20 @@ $("auto-sugestao").addEventListener("click", () => {
   document.querySelectorAll(".auto-f").forEach((s) => { if (autoSugestao.includes(s.dataset.slug)) s.value = "diaria"; });
   toast("Sugestão aplicada: confira e clique em Salvar");
 });
+$("auto-lote-btn").addEventListener("click", () => {
+  const f = $("auto-lote").value;
+  const marcados = [...document.querySelectorAll(".auto-ck:checked")];
+  if (!marcados.length) return toast("Marque antes os dados que quer mudar", true);
+  marcados.forEach((c) => { c.closest(".ag-item").querySelector(".auto-f").value = f; });
+  toast(`${marcados.length} dado(s) mudados: confira e clique em Salvar`);
+});
 $("auto-salvar").addEventListener("click", async () => {
   const datasets = [...document.querySelectorAll(".auto-ck:checked")].map((c) => c.value);
-  const frequencias = {};
-  document.querySelectorAll(".auto-f").forEach((s) => { if (s.value) frequencias[s.dataset.slug] = s.value; });
+  const frequencias = {};  // sempre explicita, dado a dado: nao existe "padrao" escondido
+  document.querySelectorAll(".auto-f").forEach((s) => { frequencias[s.dataset.slug] = s.value; });
   try {
     await api("/dados-automaticos", { method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ datasets, frequencias, frequencia: $("auto-freq").value, hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
+      body: JSON.stringify({ datasets, frequencias, frequencia: "mensal", hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
     toast("Atualização automática salva");
     loadAuto();
   } catch (e) { toast(e.message, true); }
