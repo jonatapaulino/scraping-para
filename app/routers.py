@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auto_dados, coleta, config, notificacoes, storage, transparencia
+from app import auto_dados, coleta, config, guarda_disco, notificacoes, storage, transparencia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -393,6 +393,7 @@ def resumo_painel(s: Session = Depends(get_session)):
             "posicao_atual": terminadas + 1 if item_atual else None,
         },
         "guardado": guardado,
+        "disco": guarda_disco.estado(),
         "ultimas_24h": {"baixados": ok_24h, "falhas": falhas_24h},
         "falhas": {
             "total": docs.get(DownloadStatus.FAILED, 0),

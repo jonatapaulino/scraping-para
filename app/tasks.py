@@ -26,7 +26,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
 from sqlalchemy.orm import aliased
 
-from app import auto_dados, broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
+from app import auto_dados, broker, coleta, config, drive, guarda_disco, http_client, notificacoes, spa_js, storage, transparencia
 from app.celery_app import celery
 from app.database import SessionLocal, init_db
 from app.models import (
@@ -1263,6 +1263,9 @@ def _avanca_faixa(prioridade: bool) -> str:
             s.commit()
             log.info("Fila: item %d (%s) terminou: %s", atual.id, atual.dataset, atual.status)
 
+        if guarda_disco.bloqueada(prioridade):
+            return "pausada por falta de espaco em disco"
+
         while True:
             prox = s.execute(
                 select(ColetaFila).where(ColetaFila.status == "AGUARDANDO", ColetaFila.prioridade == prioridade)
@@ -1352,6 +1355,22 @@ def avisar_novos():
         s.commit()
         log.info("Aviso enviado: %d arquivo(s) de %s", len(ids), ", ".join(g["fonte"] for g in grupos))
         return f"avisou {len(ids)}"
+
+
+@celery.task
+def vigiar_disco():
+    """Beat (5 min): confere o espaco livre; ao pausar ou voltar, avisa por e-mail (se houver destinatarios)."""
+    r = guarda_disco.avalia()
+    if not r["mudou"]:
+        return "pausada" if r["pausado"] else "ok"
+    cfg = notificacoes.carregar()
+    if cfg["destinatarios"] and cfg["smtp_host"]:
+        assunto, texto = guarda_disco.texto_do_aviso(r["livre"], r["pausado"])
+        try:
+            notificacoes.enviar(cfg, f"[Coletor] {assunto}", texto)
+        except Exception:
+            log.exception("Aviso de disco por e-mail falhou")
+    return "pausou" if r["pausado"] else "retomou"
 
 
 @celery.task
@@ -1660,6 +1679,7 @@ def discover_dataset(self, payload: dict):
                     args=[{
                         "documento_id": str(d), "job_id": str(job_id),
                         "dataset": dataset, "recorte": r, "orgao": o,
+                        **({"prioridade": True} if payload.get("prioridade") else {}),
                     }],
                     # diarios: fila de descoberta (quase vazia), para nao esperar atras de uma coleta manual enorme
                     **({"queue": config.Q_DISCOVERY} if payload.get("prioridade") else {})
@@ -1698,6 +1718,10 @@ def fetch_dataset_mes(self, payload: dict):
     if _job_cancelado(job_id):
         log.info("Job %s cancelado — coleta %s %s descartada", job_id, dataset, rotulo)
         return
+
+    if guarda_disco.bloqueada(bool(payload.get("prioridade"))):
+        log.info("Pouco espaco em disco: %s %s espera (tenta de novo em 15 min)", dataset, rotulo)
+        raise self.retry(countdown=900, max_retries=None)  # espera sem gastar as tentativas
 
     if spec.bruto:
         return _fetch_bruto(dataset, spec, job_id, documento_id, recorte, siglas)
