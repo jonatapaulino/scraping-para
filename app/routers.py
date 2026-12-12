@@ -1208,6 +1208,13 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             "iniciada_em": job.started_at.isoformat() if job.started_at else None,
             "concluida_em": job.completed_at.isoformat() if job.completed_at else None,
         }
+        n_espera, proxima = s.execute(
+            select(func.count(), func.min(Documento.proxima_tentativa)).where(
+                Documento.job_id == job.id, Documento.status_download == DownloadStatus.PENDING,
+                Documento.proxima_tentativa.is_not(None))
+        ).one()
+        if n_espera:
+            t["espera"] = {"partes": n_espera, "proxima": proxima.isoformat()}
         if job.tipo == "drive":
             pd = _progresso_drive(job)
             t["fonte"] = _DATASET_PT["drive"]

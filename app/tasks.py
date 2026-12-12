@@ -169,6 +169,7 @@ def _fecha_documento(session, documento_id: uuid.UUID, job_id: uuid.UUID | None,
         .with_for_update()
     ).first()
     anterior, job_do_doc = (linha[0], linha[1]) if linha else (None, None)
+    values.setdefault("proxima_tentativa", None)  # fechou: nao esta mais esperando nova tentativa
     if values.get("status_download") in (DownloadStatus.SUCCESS, DownloadStatus.SEM_DADOS):
         values.setdefault("erro", None)  # deu certo: apaga o motivo de uma falha antiga
     session.execute(update(Documento).where(Documento.id == documento_id).values(**values))
@@ -283,6 +284,32 @@ class DeadLetterTask(Task):
     """Ao esgotar os retries, publica o payload na DLX para analise manual."""
 
     abstract = True
+
+    def on_retry(self, exc, task_id, args, kwargs, einfo):
+        """A parte vai esperar para tentar de novo: grava QUANDO, para o painel mostrar
+        "esperando nova tentativa as HH:MM" em vez de parecer travada."""
+        try:
+            payload = args[0] if args else kwargs
+            doc_id = payload.get("documento_id") if isinstance(payload, dict) else None
+            if not doc_id:
+                return
+            quando = getattr(getattr(einfo, "exception", None), "when", None)
+            if isinstance(quando, (int, float)):
+                proxima = datetime.now(timezone.utc) + timedelta(seconds=quando)
+            elif isinstance(quando, datetime):
+                proxima = quando if quando.tzinfo else quando.replace(tzinfo=timezone.utc)
+            else:
+                return
+            motivo = motivo_legivel(getattr(exc, "exc", None) or exc)
+            with SessionLocal() as s:
+                s.execute(
+                    update(Documento)
+                    .where(Documento.id == uuid.UUID(doc_id), Documento.status_download == DownloadStatus.PENDING)
+                    .values(proxima_tentativa=proxima, erro=f"Esperando nova tentativa: {motivo}"[:500])
+                )
+                s.commit()
+        except Exception:
+            log.exception("Nao consegui registrar a espera pela nova tentativa")
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         payload = args[0] if args else kwargs
