@@ -383,4 +383,17 @@ td input[type="checkbox"], td input[type="time"] { vertical-align: middle; }
 .ag-aplicar { display: flex; gap: 8px; align-items: center; }
 .ag-aplicar select { flex: 1; min-width: 0; }
 .ag-item select { width: 128px; }
-.ag-item:not(:has(.auto-ck:checked)) .auto-f { opacity: .45; }
+
+/* agendamentos: uma escolha por dado, agrupada por frequencia */
+.ag-grupos { display: flex; flex-direction: column; gap: 18px; }
+.ag-grupo h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.ag-n { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #2f9e5a24; color: var(--accent); }
+.ag-off h3 { color: var(--muted); }
+.ag-off .ag-n { background: var(--border); color: var(--muted); }
+.ag-grupo .ag-lista { max-height: none; overflow: visible; }
+.ag-item .ag-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-item select { width: 140px; }
+.ag-off .ag-item { background: transparent; border-style: dashed; }
+.ag-off .ag-item select { opacity: .6; }
+.ag-vazio { color: var(--muted); font-size: 12px; padding: 6px 2px; }
+.ag-config { grid-template-columns: minmax(180px, 240px) 1fr; }

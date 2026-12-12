@@ -1110,51 +1110,78 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- Atualização automática dos dados abertos ----------
-// carrega UMA vez (nao em refreshAll: apagaria as marcacoes em andamento)
+// Uma escolha por dado: todo dia | toda segunda | dia 1 do mês | não atualizar.
+// carrega UMA vez (nao em refreshAll: apagaria as escolhas em andamento)
+const AUTO_GRUPOS = [
+  { f: "diaria", titulo: "Todo dia" },
+  { f: "semanal", titulo: "Toda segunda-feira" },
+  { f: "mensal", titulo: "Todo dia 1 do mês" },
+  { f: "", titulo: "Não atualizar" },
+];
+let autoDisp = [];       // [{slug, nome}]
+let autoEstado = {};     // slug -> "diaria" | "semanal" | "mensal" | "" (nao atualizar)
+let autoSugestao = [];
+let autoAtivaOriginal = false;
+
+function autoResumo() {
+  const cont = { diaria: 0, semanal: 0, mensal: 0, "": 0 };
+  autoDisp.forEach((d) => { cont[autoEstado[d.slug] || ""] += 1; });
+  const partes = AUTO_GRUPOS.map((g) => `<b>${cont[g.f]}</b> ${g.titulo.toLowerCase()}`);
+  const quando = $("auto-hora").value || "03:00";
+  $("auto-estado").innerHTML = `${partes.join(" · ")}. ${$("auto-ativa").checked
+    ? `Atualiza sozinho às ${quando} (Belém).`
+    : "<b>Desligado:</b> nada se atualiza sozinho até você ligar “Atualizar sozinho” e salvar."}`;
+}
+
+function desenhaAuto() {
+  const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
+  $("auto-lista").innerHTML = AUTO_GRUPOS.map((g) => {
+    const itens = autoDisp.filter((d) => (autoEstado[d.slug] || "") === g.f).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const linhas = itens.length
+      ? itens.map((d) => `<div class="ag-item"><span class="ag-nome" title="${esc(d.nome)}">${esc(d.nome)}</span>` +
+          `<select class="auto-f" data-slug="${esc(d.slug)}" title="Quando este dado é atualizado">` +
+          `${opt("diaria", "todo dia", g.f)}${opt("semanal", "toda segunda", g.f)}${opt("mensal", "dia 1 do mês", g.f)}${opt("", "não atualizar", g.f)}</select></div>`).join("")
+      : '<div class="ag-vazio">nenhum dado aqui</div>';
+    return `<section class="ag-grupo${g.f === "" ? " ag-off" : ""}"><h3>${g.titulo} <span class="ag-n">${itens.length}</span></h3><div class="ag-lista">${linhas}</div></section>`;
+  }).join("");
+  autoResumo();
+}
+
 async function loadAuto() {
   try {
     const c = await api("/dados-automaticos");
     $("auto-hora").value = c.hora;
     $("auto-ativa").checked = !!c.ativa;
-    const marcados = new Set(c.datasets);
     autoSugestao = c.sugestao_diaria || [];
+    autoDisp = c.disponiveis.map((d) => ({ slug: d.slug, nome: d.nome }));
+    const marcados = new Set(c.datasets);
     const esp = c.frequencias || {};
-    const opt = (v, t, atual) => `<option value="${v}"${atual === v ? " selected" : ""}>${t}</option>`;
-    const atual = (slug) => esp[slug] || c.frequencia;  // sempre mostra a frequencia REAL do dado
-    $("auto-lista").innerHTML = c.disponiveis.map((d) =>
-      `<div class="ag-item"><label title="${esc(d.nome)}"><input type="checkbox" class="auto-ck" value="${esc(d.slug)}"${marcados.has(d.slug) ? " checked" : ""}> <span>${esc(d.nome)}</span></label>` +
-      `<select class="auto-f" data-slug="${esc(d.slug)}" title="Com que frequência este dado é atualizado">${opt("diaria", "todo dia", atual(d.slug))}` +
-      `${opt("semanal", "toda segunda", atual(d.slug))}${opt("mensal", "dia 1 do mês", atual(d.slug))}</select></div>`
-    ).join("");
-    const nome = { diaria: "todo dia", semanal: "toda segunda-feira", mensal: "todo dia 1" };
-    const cont = {};
-    c.datasets.forEach((s) => { const f = esp[s] || c.frequencia; cont[f] = (cont[f] || 0) + 1; });
-    const resumo = Object.keys(nome).filter((f) => cont[f]).map((f) => `${cont[f]} ${nome[f]}`).join(", ");
-    $("auto-estado").textContent = c.ativa
-      ? `Ativo: ${c.datasets.length} dado(s) (${resumo}), às ${c.hora} (Belém).`
-      : "Desativado: nenhum dado se atualiza sozinho. Marque o que quer, salve e ligue “Atualizar sozinho”.";
+    autoEstado = {};
+    autoDisp.forEach((d) => { autoEstado[d.slug] = marcados.has(d.slug) ? (esp[d.slug] || c.frequencia) : ""; });
+    desenhaAuto();
   } catch (e) {
     $("auto-estado").textContent = "Não consegui consultar a atualização automática agora.";
   }
 }
-$("auto-todos").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = true; }));
-$("auto-nenhum").addEventListener("click", () => document.querySelectorAll(".auto-ck").forEach((c) => { c.checked = false; }));
-let autoSugestao = [];
+$("auto-lista").addEventListener("change", (e) => {
+  const s = e.target.closest(".auto-f");
+  if (!s) return;
+  autoEstado[s.dataset.slug] = s.value;
+  desenhaAuto();
+});
+$("auto-ativa").addEventListener("change", autoResumo);
+$("auto-hora").addEventListener("change", autoResumo);
 $("auto-sugestao").addEventListener("click", () => {
-  document.querySelectorAll(".auto-f").forEach((s) => { if (autoSugestao.includes(s.dataset.slug)) s.value = "diaria"; });
+  autoSugestao.forEach((slug) => { if (slug in autoEstado) autoEstado[slug] = "diaria"; });
+  desenhaAuto();
   toast("Sugestão aplicada: confira e clique em Salvar");
 });
-$("auto-lote-btn").addEventListener("click", () => {
-  const f = $("auto-lote").value;
-  const marcados = [...document.querySelectorAll(".auto-ck:checked")];
-  if (!marcados.length) return toast("Marque antes os dados que quer mudar", true);
-  marcados.forEach((c) => { c.closest(".ag-item").querySelector(".auto-f").value = f; });
-  toast(`${marcados.length} dado(s) mudados: confira e clique em Salvar`);
-});
+$("auto-todos-mes").addEventListener("click", () => { autoDisp.forEach((d) => { autoEstado[d.slug] = "mensal"; }); desenhaAuto(); });
+$("auto-nenhum").addEventListener("click", () => { autoDisp.forEach((d) => { autoEstado[d.slug] = ""; }); desenhaAuto(); });
 $("auto-salvar").addEventListener("click", async () => {
-  const datasets = [...document.querySelectorAll(".auto-ck:checked")].map((c) => c.value);
-  const frequencias = {};  // sempre explicita, dado a dado: nao existe "padrao" escondido
-  document.querySelectorAll(".auto-f").forEach((s) => { frequencias[s.dataset.slug] = s.value; });
+  const datasets = autoDisp.filter((d) => autoEstado[d.slug]).map((d) => d.slug);
+  const frequencias = {};  // explicita, dado a dado: nao existe "padrao" escondido
+  datasets.forEach((slug) => { frequencias[slug] = autoEstado[slug]; });
   try {
     await api("/dados-automaticos", { method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ datasets, frequencias, frequencia: "mensal", hora: $("auto-hora").value, ativa: $("auto-ativa").checked }) });
