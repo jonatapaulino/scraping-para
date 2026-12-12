@@ -484,7 +484,7 @@ def _cabecalho_remoto(url: str) -> tuple[int | None, datetime | None]:
     """Tamanho e data de modificacao informados pelo site, SEM baixar o arquivo
     (requisicao HEAD). (None, None) se o site nao informa ou recusa HEAD."""
     try:
-        with http_client.new_client(timeout=15, verify=http_client.verify_para(url)) as c:
+        with http_client.new_client(url, timeout=15) as c:
             resp = c.head(url)
         if resp.status_code >= 400:
             return None, None
@@ -610,12 +610,13 @@ def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     Devolve (tamanho, baixou_agora). Pula se o arquivo guardado tem o mesmo tamanho
     que o site informa; recusa pagina de erro (HTML) e arquivo truncado."""
     rel = "/".join(p for p in (transparencia.orgao_slug(doc["orgao"]), dataset, doc.get("sub") or "", doc["nome"]) if p)
+    http_client.respeitar_ritmo(doc["url"])
     tam_remoto, _mod = _cabecalho_remoto(doc["url"])
     tam_local = storage.tamanho(rel)
     if tam_local is not None and tam_remoto is not None and tam_local == tam_remoto:
         return tam_local, False
     with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp, \
-            http_client.new_client(verify=http_client.verify_para(doc["url"])) as c:
+            http_client.new_client(doc["url"]) as c:
         size, esperado, primeiros = 0, None, b""
         with c.stream("GET", doc["url"]) as resp:
             resp.raise_for_status()

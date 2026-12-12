@@ -1,7 +1,10 @@
+import json
 import logging
 import os
 import random
 import ssl
+import threading
+import time
 
 import httpx
 
@@ -23,19 +26,53 @@ def _proxy() -> str | None:
     return random.choice(config.PROXY_POOL) if config.PROXY_POOL else None
 
 
-# Hosts publicos que servem o certificado SEM o intermediario (cadeia incompleta): browsers completam
-# sozinhos, este cliente nao. Para eles, o intermediario (conferido contra a raiz publica) e adicionado
-# a verificacao — o HTTPS e o nome do site continuam verificados; nada e desligado.
+# ---- Perfil por site -------------------------------------------------------------------------
+# Regras de UM site ficam numa tabela (host -> perfil), nao espalhadas pelo codigo. Chaves do perfil:
+#   cadeia      certificado intermediario (.pem; nome dentro de app/certs ou caminho) para sites que servem
+#               o certificado sem o intermediario. O HTTPS e o nome do site continuam verificados.
+#   proxy       endereco de proxy so para este site
+#   cabecalhos  cabecalhos extras (ex.: {"Referer": "..."})
+#   ritmo_s     segundos minimos entre requisicoes a este site (educacao com servidores frageis)
+# Os perfis embutidos abaixo valem sempre; o arquivo PERFIS_SITES (um JSON {host: perfil}) pode acrescentar
+# ou trocar perfis SEM lancar versao nova. Um arquivo invalido e ignorado (o sistema segue com o padrao).
 _CERTS = os.path.join(os.path.dirname(__file__), "certs")
-CADEIA_EXTRA = {"download.inep.gov.br": os.path.join(_CERTS, "rnp_icpedu_gr46_ov_tls_ca_2025.pem")}
+PERFIS_PADRAO = {"download.inep.gov.br": {"cadeia": "rnp_icpedu_gr46_ov_tls_ca_2025.pem"}}
+PERFIS_ARQUIVO = os.getenv("PERFIS_SITES", os.path.join(config.ARQUIVOS_DIR, ".perfis", "sites.json"))
+_perfis_cache: dict = {"mtime": None, "dados": {}}
 _ctx_cache: dict = {}
+_ultimo_acesso: dict = {}
+_trava_ritmo = threading.Lock()
+
+
+def perfis() -> dict:
+    """Perfis embutidos + os do arquivo (relido quando o arquivo muda)."""
+    try:
+        mtime = os.path.getmtime(PERFIS_ARQUIVO)
+    except OSError:
+        mtime = None
+    if _perfis_cache["mtime"] != mtime or mtime is None and _perfis_cache["dados"]:
+        extra = {}
+        if mtime is not None:
+            try:
+                with open(PERFIS_ARQUIVO, encoding="utf-8") as f:
+                    bruto = json.load(f)
+                extra = {str(h).lower(): p for h, p in bruto.items() if isinstance(p, dict)}
+            except (OSError, ValueError, AttributeError):
+                log.warning("Arquivo de perfis de sites invalido (%s): ignorado", PERFIS_ARQUIVO)
+        _perfis_cache.update(mtime=mtime, dados=extra)
+    return {**PERFIS_PADRAO, **_perfis_cache["dados"]}
+
+
+def perfil_para(url: str) -> dict:
+    return perfis().get(_host(url).split(":")[0], {})
 
 
 def verify_para(url: str):
     """Contexto SSL para o host da URL (True = verificacao padrao do sistema)."""
-    pem = CADEIA_EXTRA.get(_host(url).split(":")[0])
-    if not pem:
+    cadeia = perfil_para(url).get("cadeia")
+    if not cadeia:
         return True
+    pem = cadeia if os.path.isabs(cadeia) else os.path.join(_CERTS, cadeia)
     if pem not in _ctx_cache:
         ctx = ssl.create_default_context()
         ctx.load_verify_locations(cafile=pem)
@@ -45,14 +82,32 @@ def verify_para(url: str):
     return _ctx_cache[pem]
 
 
-def new_client(**kwargs) -> httpx.Client:
+def respeitar_ritmo(url: str) -> None:
+    """Espera o necessario para nao passar do ritmo (ritmo_s) do perfil do site; sem perfil, nao espera."""
+    ritmo = perfil_para(url).get("ritmo_s")
+    if not ritmo:
+        return
+    host = _host(url)
+    with _trava_ritmo:
+        espera = _ultimo_acesso.get(host, 0) + float(ritmo) - time.monotonic()
+        if espera > 0:
+            time.sleep(espera)
+        _ultimo_acesso[host] = time.monotonic()
+
+
+def new_client(url: str | None = None, **kwargs) -> httpx.Client:
+    """Cliente HTTP. Com `url`, aplica o perfil do site (certificado, proxy, cabecalhos)."""
     kwargs.setdefault("timeout", config.HTTP_TIMEOUT_SECONDS)
-    return httpx.Client(
-        proxy=_proxy(),
-        follow_redirects=True,
-        headers={"User-Agent": random.choice(USER_AGENTS)},
-        **kwargs,
-    )
+    cabecalhos = {"User-Agent": random.choice(USER_AGENTS)}
+    proxy = _proxy()
+    if url:
+        perfil = perfil_para(url)
+        if "verify" not in kwargs:
+            kwargs["verify"] = verify_para(url)
+        proxy = perfil.get("proxy") or proxy
+        cabecalhos.update(perfil.get("cabecalhos") or {})
+    cabecalhos.update(kwargs.pop("headers", None) or {})
+    return httpx.Client(proxy=proxy, follow_redirects=True, headers=cabecalhos, **kwargs)
 
 
 # hosts que nao conectam em http:// mas respondem em https:// (ex.: saude.pa.gov.br):
