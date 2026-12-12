@@ -743,6 +743,25 @@ const rotuloPeriodo = (v) => {
 };
 
 // Texto da confirmacao: mostra exatamente o que vai ser pedido
+// estimativa de tamanho (e se cabe no disco) para mostrar na confirmacao
+async function textoEstimativa(corpo) {
+  try {
+    const e = await api("/fila/estimar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    if (e.unidades == null) return "";
+    let t = `\n• Partes: ${num(e.unidades)}`;
+    if (e.bytes) {
+      t += `\n• Tamanho estimado: cerca de ${fmtBytes(e.bytes)} (${e.base})`;
+      if (e.livre_bytes != null) t += `\n• Espaço livre agora: ${fmtBytes(e.livre_bytes)}`;
+      if (e.cabe === false) t += `\n\n⚠ CUIDADO: com isso o espaço livre ficaria abaixo de ${e.pausa_gb} GB e a coleta PAUSARIA.`;
+    } else {
+      t += "\n• Tamanho estimado: ainda sem base para estimar";
+    }
+    return t;
+  } catch (err) {
+    return "";
+  }
+}
+
 function resumoColeta(acao, orgaos) {
   const ds = $("folha-dataset");
   const semPeriodo = $("folha-de").disabled;
@@ -838,7 +857,9 @@ $("btn-folha").addEventListener("click", async () => {
   if (!todos && !orgaos.length) return toast("Selecione ao menos um órgão (ou marque todos)", true);
   const [anoIni, mesIni] = $("folha-de").value.split("-").map(Number);
   const [anoFim, mesFim] = $("folha-ate").value.split("-").map(Number);
-  if (!confirm(resumoColeta("Coletar agora", orgaos))) return;
+  const est = await textoEstimativa({ dataset: $("folha-dataset").value, ano_ini: anoIni, mes_ini: mesIni,
+    ano_fim: anoFim, mes_fim: mesFim, orgaos, force: $("folha-force").checked });
+  if (!confirm(resumoColeta("Coletar agora", orgaos) + est)) return;
   $("btn-folha").disabled = true;
   try {
     const r = await api("/transparencia/start", {
@@ -920,7 +941,9 @@ $("btn-fila").addEventListener("click", async () => {
   if (!todos && !orgaos.length) return toast("Selecione ao menos um órgão (ou marque todos)", true);
   const [anoIni, mesIni] = $("folha-de").value.split("-").map(Number);
   const [anoFim, mesFim] = $("folha-ate").value.split("-").map(Number);
-  if (!confirm(resumoColeta("Pôr na fila (uma por vez)", orgaos))) return;
+  const est = await textoEstimativa({ dataset: $("folha-dataset").value, ano_ini: anoIni, mes_ini: mesIni,
+    ano_fim: anoFim, mes_fim: mesFim, orgaos, force: $("folha-force").checked });
+  if (!confirm(resumoColeta("Pôr na fila (uma por vez)", orgaos) + est)) return;
   $("btn-fila").disabled = true;
   try {
     const r = await api("/fila", {
