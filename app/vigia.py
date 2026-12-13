@@ -256,13 +256,20 @@ def testar_dataset(slug: str) -> tuple[bool, str]:
     if not periodos and spec.granularity != "snapshot":
         return False, "a lista de períodos veio vazia (o site pode ter mudado)"
     if periodos:
-        ultimo = periodos[-1]
-        try:
-            orgaos = spec.list_orgaos(ultimo.get("ano"), ultimo.get("mes"))
-        except Exception as exc:
-            return False, f"não consegui listar os órgãos de {ultimo.get('ano')}: {(str(exc) or type(exc).__name__)[:160]}"
-        if not orgaos:
-            return False, f"nenhum órgão na lista de {ultimo.get('ano')} (o site pode ter mudado)"
+        # o mes corrente costuma aparecer na lista antes de ter dado publicado (0 orgaos): olha os 3
+        # periodos mais recentes e so reclama se NENHUM deles tem orgaos
+        problema = None
+        for p in reversed(periodos[-3:]):
+            rotulo = f"{p.get('ano')}" + (f"-{p['mes']:02d}" if p.get("mes") else "")
+            try:
+                if spec.list_orgaos(p.get("ano"), p.get("mes")):
+                    problema = None
+                    break
+                problema = problema or f"nenhum órgão na lista de {rotulo} (o site pode ter mudado)"
+            except Exception as exc:
+                problema = problema or f"não consegui listar os órgãos de {rotulo}: {(str(exc) or type(exc).__name__)[:160]}"
+        if problema:
+            return False, problema
     # espelhos com lista de links vinda de uma pagina (INEP): o link pode existir na pagina e dar 404
     from app import espelho
     if spec.bruto and espelho.FONTES.get(slug, {}).get("paginas"):

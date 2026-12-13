@@ -208,7 +208,12 @@ check(not ok and "vazia" in det, f"lista de periodos vazia: problema ({det})")
 transparencia.DATASETS["x_snap"] = spec(granularity="snapshot", list_periods=lambda: [])
 check(vigia.testar_dataset("x_snap")[0], "dado de uma foto so (sem periodos) nao e problema")
 transparencia.DATASETS["x_semorgao"] = spec(list_orgaos=lambda a, m: [])
-check(not vigia.testar_dataset("x_semorgao")[0], "periodo sem nenhum orgao: problema")
+check(not vigia.testar_dataset("x_semorgao")[0], "nenhum dos periodos recentes tem orgao: problema")
+transparencia.DATASETS["x_mes_corrente"] = spec(
+    list_periods=lambda: [{"ano": 2026, "mes": 10}, {"ano": 2026, "mes": 11}, {"ano": 2026, "mes": 12}],
+    list_orgaos=lambda a, m: [] if m == 12 else [{"sigla": "A", "orgao": "A"}])
+ok, det = vigia.testar_dataset("x_mes_corrente")
+check(ok, f"mes corrente ainda sem orgaos (dezembro) mas os anteriores tem: nao e problema ({det})")
 check(not vigia.testar_dataset("nao_existe")[0], "dado que nao existe mais: problema")
 
 # espelho com links vindos de pagina: um link com 404 e pego (o caso do TALIS 2018)
