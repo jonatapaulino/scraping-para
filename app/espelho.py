@@ -57,7 +57,6 @@ def _nome_seguro(txt: str) -> str:
 
 def listar(url: str) -> list[tuple[str, bool, Optional[int]]]:
     """[(href percent-encoded, e_pasta, tamanho)] de uma pasta do servidor."""
-    http_client.respeitar_ritmo(url)
     with http_client.new_client(url) as c:
         resp = c.get(url)
         resp.raise_for_status()

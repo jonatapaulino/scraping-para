@@ -1175,6 +1175,17 @@ def progresso_tarefas(s: Session = Depends(get_session)):
         .limit(30)
     ).all()
 
+    # partes esperando nova tentativa: UMA consulta para todas as tarefas da lista
+    esperas = {
+        jid: (n, prox)
+        for jid, n, prox in s.execute(
+            select(Documento.job_id, func.count(), func.min(Documento.proxima_tentativa))
+            .where(Documento.job_id.in_([j.id for j, _ in jobs]), Documento.status_download == DownloadStatus.PENDING,
+                   Documento.proxima_tentativa.is_not(None))
+            .group_by(Documento.job_id)
+        ).all()
+    } if jobs else {}
+
     tarefas = []
     for job, sigla in jobs:
         cont = dict(
@@ -1208,13 +1219,8 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             "iniciada_em": job.started_at.isoformat() if job.started_at else None,
             "concluida_em": job.completed_at.isoformat() if job.completed_at else None,
         }
-        n_espera, proxima = s.execute(
-            select(func.count(), func.min(Documento.proxima_tentativa)).where(
-                Documento.job_id == job.id, Documento.status_download == DownloadStatus.PENDING,
-                Documento.proxima_tentativa.is_not(None))
-        ).one()
-        if n_espera:
-            t["espera"] = {"partes": n_espera, "proxima": proxima.isoformat()}
+        if job.id in esperas:
+            t["espera"] = {"partes": esperas[job.id][0], "proxima": esperas[job.id][1].isoformat()}
         if job.tipo == "drive":
             pd = _progresso_drive(job)
             t["fonte"] = _DATASET_PT["drive"]

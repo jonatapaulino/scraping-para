@@ -26,6 +26,9 @@ check(g.deve_pausar(499 * GB, False), "499 GB livres: pausa")
 check(g.deve_pausar(520 * GB, True), "ja pausado, 520 GB: continua pausado (nao liga e desliga)")
 check(not g.deve_pausar(551 * GB, True), "ja pausado, 551 GB: volta")
 check(not g.deve_pausar(None, False), "sem leitura do disco nao pausa por engano")
+check(g.deve_pausar(None, True), "sem leitura do disco, ja pausado: continua pausado (falha de leitura nao libera)")
+check(not g.deve_pausar(100 * GB, False, 400 * GB), "disco menor que o limite de retomada: a guarda fica desligada, nao trava tudo")
+check(g.deve_pausar(100 * GB, False, 4000 * GB), "disco grande: pausa normalmente")
 
 # --- avaliacao grava o estado e avisa so quando muda ---
 r = g.avalia(900 * GB)
@@ -44,6 +47,10 @@ g.avalia(400 * GB)
 check(g.bloqueada(False, 400 * GB), "coleta manual bloqueada com 400 GB")
 check(not g.bloqueada(True, 400 * GB), "atualizacao automatica segue com 400 GB (e pequena)")
 check(g.bloqueada(True, 80 * GB), "atualizacao automatica tambem para abaixo de 100 GB")
+g.avalia(900 * GB)
+g.avalia(400 * GB)
+r = g.avalia(None)
+check(r["pausado"] and not r["mudou"], "leitura do disco falhou com a coleta pausada: segue pausada e NAO avisa que voltou")
 g.avalia(900 * GB)
 
 # --- a fila nao inicia item novo quando pausada ---
@@ -64,5 +71,34 @@ tasks.avancar_fila()
 with SessionLocal() as s:
     st = s.query(ColetaFila).filter_by(dataset="folha").one().status
 check(st == "RODANDO", f"espaco voltou: o item comeca ({st})")
+
+# --- pausa por espaco: reagenda a mesma parte, sem limite de tentativas ---
+import uuid  # noqa: E402
+
+from app import config  # noqa: E402
+from app.models import Documento, DownloadStatus, JobStatus, ScrapingJob, Secretaria  # noqa: E402
+
+with SessionLocal() as s:
+    sec = Secretaria(sigla=f"G{uuid.uuid4().hex[:6]}".upper(), url_base="https://x.pa.gov.br")
+    s.add(sec)
+    s.flush()
+    job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING, tipo="teste_guarda")
+    s.add(job)
+    s.flush()
+    doc = Documento(secretaria_id=sec.id, job_id=job.id, status_download=DownloadStatus.PENDING, url_origem="x://guarda/1")
+    s.add(doc)
+    s.commit()
+    doc_id = doc.id
+reenvios = []
+tasks.fetch_dataset_mes.apply_async = lambda args, **kw: reenvios.append((args, kw))
+payload = {"documento_id": str(doc_id), "dataset": "folha"}
+tasks._adia_por_disco(payload, doc_id)
+tasks._adia_por_disco({**payload, "prioridade": True}, doc_id)
+check(reenvios[0] == ([payload], {"countdown": 900}), f"parte manual: reenviada para daqui a 15 min na fila de sempre: {reenvios[0]}")
+check(reenvios[1][1] == {"countdown": 900, "queue": config.Q_DISCOVERY}, "parte automatica: reenviada na fila de descoberta")
+with SessionLocal() as s:
+    d = s.get(Documento, doc_id)
+check(d.status_download == DownloadStatus.PENDING and d.proxima_tentativa is not None, "continua pendente, com a proxima conferencia marcada")
+check("espaço em disco" in (d.erro or "") and "Retry" not in (d.erro or ""), f"o painel diz o motivo de verdade: {d.erro}")
 
 raise SystemExit(1 if falhas else 0)

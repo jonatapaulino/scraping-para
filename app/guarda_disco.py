@@ -47,10 +47,21 @@ def _grava(estado: dict) -> None:
     os.replace(tmp, CAMINHO)
 
 
-def deve_pausar(livre: int | None, ja_pausado: bool) -> bool:
+def total_bytes() -> int | None:
+    try:
+        return shutil.disk_usage(config.ARQUIVOS_DIR).total
+    except OSError:
+        return None
+
+
+def deve_pausar(livre: int | None, ja_pausado: bool, total: int | None = None) -> bool:
     """Com histerese: pausa abaixo de LIMITE_PAUSA e so volta acima de LIMITE_RETOMA.
-    Sem leitura do disco (livre=None) nao pausa: melhor coletar do que parar por engano."""
+    - Sem leitura do disco (livre=None): mantem o estado de antes (uma falha de leitura nao liga nem desliga a pausa).
+    - Disco menor que o limite de retomada (maquina de desenvolvimento, volume pequeno): a pausa nunca poderia
+      terminar; a guarda fica desligada em vez de travar tudo."""
     if livre is None:
+        return ja_pausado
+    if total is not None and total <= LIMITE_RETOMA:
         return False
     return livre < (LIMITE_RETOMA if ja_pausado else LIMITE_PAUSA)
 
@@ -62,14 +73,14 @@ def bloqueada(prioridade: bool = False, livre: int | None = None) -> bool:
         return False
     if prioridade:
         return livre < LIMITE_CRITICO
-    return deve_pausar(livre, bool(_le().get("pausado")))
+    return deve_pausar(livre, bool(_le().get("pausado")), total_bytes())
 
 
 def avalia(livre: int | None = None) -> dict:
     """Atualiza o estado gravado e diz se mudou (pausou ou voltou) desde a ultima avaliacao."""
     livre = livre_bytes() if livre is None else livre
     antes = bool(_le().get("pausado"))
-    agora = deve_pausar(livre, antes)
+    agora = deve_pausar(livre, antes, total_bytes())
     mudou = agora != antes
     if mudou:
         _grava({"pausado": agora, "desde": datetime.now(timezone.utc).isoformat()})
@@ -80,7 +91,7 @@ def avalia(livre: int | None = None) -> dict:
 def estado() -> dict:
     """Para o painel."""
     livre = livre_bytes()
-    return {"pausada": deve_pausar(livre, bool(_le().get("pausado"))), "limite_pausa_gb": round(LIMITE_PAUSA / GB),
+    return {"pausada": deve_pausar(livre, bool(_le().get("pausado")), total_bytes()), "limite_pausa_gb": round(LIMITE_PAUSA / GB),
             "limite_retoma_gb": round(LIMITE_RETOMA / GB), "limite_critico_gb": round(LIMITE_CRITICO / GB)}
 
 

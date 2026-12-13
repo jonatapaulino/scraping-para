@@ -617,6 +617,27 @@ def _baixa_doc_pdf(dataset: str, doc: dict, seen: Optional[dict] = None) -> bool
     return True
 
 
+def _adia_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
+    """Coleta pausada por falta de espaco: reagenda a MESMA parte para daqui a 15 min e marca a espera.
+    Nao usa self.retry: no Celery `max_retries=None` significa "o limite padrao" (5), e a parte falharia
+    depois de ~75 min de pausa. Reenviar a mensagem nao tem limite de vezes."""
+    proxima = datetime.now(timezone.utc) + timedelta(seconds=900)
+    gb = round(guarda_disco.LIMITE_RETOMA / guarda_disco.GB)
+    try:
+        with SessionLocal() as s:
+            s.execute(
+                update(Documento)
+                .where(Documento.id == documento_id, Documento.status_download == DownloadStatus.PENDING)
+                .values(proxima_tentativa=proxima,
+                        erro=f"Pausada por falta de espaço em disco: volta sozinha quando passar de {gb} GB livres")
+            )
+            s.commit()
+    except Exception:
+        log.exception("Nao consegui registrar a pausa por espaco em disco")
+    opcoes = {"queue": config.Q_DISCOVERY} if payload.get("prioridade") else {}
+    fetch_dataset_mes.apply_async(args=[payload], countdown=900, **opcoes)
+
+
 def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
     """Orgaos de uma coleta sem selecao ("todos os orgaos"): os padrao do dado, se ele define,
     senao todos da lista. Assim o DATASUS/IBGE nao viram o Brasil inteiro sem querer."""
@@ -637,7 +658,6 @@ def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     Devolve (tamanho, baixou_agora). Pula se o arquivo guardado tem o mesmo tamanho
     que o site informa; recusa pagina de erro (HTML) e arquivo truncado."""
     rel = "/".join(p for p in (transparencia.orgao_slug(doc["orgao"]), dataset, doc.get("sub") or "", doc["nome"]) if p)
-    http_client.respeitar_ritmo(doc["url"])
     tam_remoto, _mod = _cabecalho_remoto(doc["url"])
     tam_local = storage.tamanho(rel)
     if tam_local is not None and tam_remoto is not None and tam_local == tam_remoto:
@@ -896,7 +916,7 @@ def discover_page(self, payload: dict):
                     update(Documento)
                     .where(Documento.url_origem == doc_url)
                     .values(job_id=job_id, status_download=DownloadStatus.PENDING,
-                            created_at=func.now())
+                            created_at=func.now(), proxima_tentativa=None)
                     .returning(Documento.id)
                 ).scalar_one_or_none()
             if doc_id is None:
@@ -1458,6 +1478,7 @@ def reconcile_stalled():
             .where(
                 Documento.status_download == DownloadStatus.PENDING,
                 Documento.created_at < doc_cutoff,
+                or_(Documento.proxima_tentativa.is_(None), Documento.proxima_tentativa < doc_cutoff),
                 ~job_andando,
             )
             .limit(500)
@@ -1487,7 +1508,8 @@ def reconcile_stalled():
             select(Documento.id)
             .where(
                 Documento.job_id == ScrapingJob.id,
-                (Documento.created_at >= job_cutoff) | (Documento.downloaded_at >= job_cutoff),
+                (Documento.created_at >= job_cutoff) | (Documento.downloaded_at >= job_cutoff)
+                | (Documento.proxima_tentativa >= job_cutoff),
             )
             .exists()
         )
@@ -1682,7 +1704,7 @@ def discover_dataset(self, payload: dict):
                     update(Documento)
                     .where(refazer)
                     .values(job_id=job_id, status_download=DownloadStatus.PENDING,
-                            created_at=func.now())
+                            created_at=func.now(), proxima_tentativa=None)
                     .returning(Documento.id)
                 ).scalar_one_or_none()
             if doc_id is None:
@@ -1748,8 +1770,8 @@ def fetch_dataset_mes(self, payload: dict):
         return
 
     if guarda_disco.bloqueada(bool(payload.get("prioridade"))):
-        log.info("Pouco espaco em disco: %s %s espera (tenta de novo em 15 min)", dataset, rotulo)
-        raise self.retry(countdown=900, max_retries=None)  # espera sem gastar as tentativas
+        log.info("Pouco espaco em disco: %s %s espera (confere de novo em 15 min)", dataset, rotulo)
+        return _adia_por_disco(payload, documento_id)
 
     if spec.bruto:
         return _fetch_bruto(dataset, spec, job_id, documento_id, recorte, siglas)

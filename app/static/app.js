@@ -746,7 +746,12 @@ const rotuloPeriodo = (v) => {
 // estimativa de tamanho (e se cabe no disco) para mostrar na confirmacao
 async function textoEstimativa(corpo) {
   try {
-    const e = await api("/fila/estimar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    toast("Calculando o tamanho estimado…");
+    const espera = new Promise((_, rejeita) => setTimeout(() => rejeita(new Error("demorou")), 15000));  // nao trava a confirmacao
+    const e = await Promise.race([
+      api("/fila/estimar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }),
+      espera,
+    ]);
     if (e.unidades == null) return "";
     let t = `\n• Partes: ${num(e.unidades)}`;
     if (e.bytes) {

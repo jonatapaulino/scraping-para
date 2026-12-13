@@ -44,6 +44,29 @@ _ultimo_acesso: dict = {}
 _trava_ritmo = threading.Lock()
 
 
+def _valida_perfil(host: str, p: dict) -> dict:
+    """So deixa passar chaves com o tipo certo; uma entrada ruim (ex.: "ritmo_s": "5s") e descartada
+    com aviso, em vez de derrubar toda requisicao ao site."""
+    ok = {}
+    for chave in ("cadeia", "proxy"):
+        if isinstance(p.get(chave), str) and p[chave].strip():
+            ok[chave] = p[chave].strip()
+        elif chave in p:
+            log.warning("Perfil de %s: '%s' invalido, ignorado", host, chave)
+    if isinstance(p.get("cabecalhos"), dict):
+        ok["cabecalhos"] = {str(k): str(v) for k, v in p["cabecalhos"].items()}
+    elif "cabecalhos" in p:
+        log.warning("Perfil de %s: 'cabecalhos' invalido, ignorado", host)
+    if "ritmo_s" in p:
+        try:
+            ritmo = float(p["ritmo_s"])
+            if ritmo > 0:
+                ok["ritmo_s"] = ritmo
+        except (TypeError, ValueError):
+            log.warning("Perfil de %s: 'ritmo_s' invalido, ignorado", host)
+    return ok
+
+
 def perfis() -> dict:
     """Perfis embutidos + os do arquivo (relido quando o arquivo muda)."""
     try:
@@ -56,7 +79,7 @@ def perfis() -> dict:
             try:
                 with open(PERFIS_ARQUIVO, encoding="utf-8") as f:
                     bruto = json.load(f)
-                extra = {str(h).lower(): p for h, p in bruto.items() if isinstance(p, dict)}
+                extra = {str(h).lower(): _valida_perfil(str(h), p) for h, p in bruto.items() if isinstance(p, dict)}
             except (OSError, ValueError, AttributeError):
                 log.warning("Arquivo de perfis de sites invalido (%s): ignorado", PERFIS_ARQUIVO)
         _perfis_cache.update(mtime=mtime, dados=extra)
@@ -82,17 +105,53 @@ def verify_para(url: str):
     return _ctx_cache[pem]
 
 
+def _reserva_vez(host: str, ritmo: float) -> float:
+    """Reserva o proximo horario livre do site e devolve quanto esperar. O horario fica num arquivo
+    com trava, para os varios processos do trabalhador dividirem UM ritmo (e nao um cada)."""
+    agora = time.time()
+    try:
+        import fcntl
+
+        os.makedirs(os.path.dirname(PERFIS_ARQUIVO), exist_ok=True)
+        seguro = "".join(c if c.isalnum() or c in ".-" else "_" for c in host)
+        with open(os.path.join(os.path.dirname(PERFIS_ARQUIVO), f"ritmo-{seguro}"), "a+") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                f.seek(0)
+                texto = f.read().strip()
+                vez = max(agora, float(texto) if texto else 0.0)
+                f.seek(0)
+                f.truncate()
+                f.write(repr(vez + ritmo))
+                f.flush()
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+        return vez - agora
+    except (ImportError, OSError, ValueError):
+        with _trava_ritmo:  # sem trava de arquivo (ex.: Windows): vale so dentro do processo
+            vez = max(agora, _ultimo_acesso.get(host, 0.0))
+            _ultimo_acesso[host] = vez + ritmo
+        return vez - agora
+
+
 def respeitar_ritmo(url: str) -> None:
-    """Espera o necessario para nao passar do ritmo (ritmo_s) do perfil do site; sem perfil, nao espera."""
+    """Espera o necessario para nao passar do ritmo (ritmo_s) do perfil do site; sem perfil, nao espera.
+    A espera acontece FORA de qualquer trava: um site lento nao segura os outros."""
     ritmo = perfil_para(url).get("ritmo_s")
     if not ritmo:
         return
-    host = _host(url)
-    with _trava_ritmo:
-        espera = _ultimo_acesso.get(host, 0) + float(ritmo) - time.monotonic()
-        if espera > 0:
-            time.sleep(espera)
-        _ultimo_acesso[host] = time.monotonic()
+    espera = _reserva_vez(_host(url), float(ritmo))
+    if espera > 0:
+        time.sleep(espera)
+
+
+def _hook_perfil(request) -> None:
+    """Roda em TODA requisicao de TODO cliente: cabecalhos extras e ritmo do site, mesmo onde o endereco
+    nao foi passado a new_client (o proxy e o certificado, que sao do cliente, ainda pedem o endereco)."""
+    url = str(request.url)
+    for chave, valor in (perfil_para(url).get("cabecalhos") or {}).items():
+        request.headers[chave] = valor
+    respeitar_ritmo(url)
 
 
 def new_client(url: str | None = None, **kwargs) -> httpx.Client:
@@ -107,7 +166,9 @@ def new_client(url: str | None = None, **kwargs) -> httpx.Client:
         proxy = perfil.get("proxy") or proxy
         cabecalhos.update(perfil.get("cabecalhos") or {})
     cabecalhos.update(kwargs.pop("headers", None) or {})
-    return httpx.Client(proxy=proxy, follow_redirects=True, headers=cabecalhos, **kwargs)
+    hooks = dict(kwargs.pop("event_hooks", None) or {})
+    hooks["request"] = [_hook_perfil, *hooks.get("request", [])]
+    return httpx.Client(proxy=proxy, follow_redirects=True, headers=cabecalhos, event_hooks=hooks, **kwargs)
 
 
 # hosts que nao conectam em http:// mas respondem em https:// (ex.: saude.pa.gov.br):

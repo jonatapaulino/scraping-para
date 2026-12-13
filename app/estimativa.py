@@ -30,16 +30,16 @@ def _unidades(spec, req) -> list[tuple[dict, str]]:
 
 def _media_historica(s, slug: str):
     """(bytes medios por parte, fracao das partes que traz arquivo) das coletas anteriores, ou None."""
-    prefixo = f"transparencia://{slug}/%"
+    prefixo = f"transparencia://{slug}/"
     media, n = s.execute(
         select(func.avg(Documento.tamanho_bytes), func.count()).where(
-            Documento.url_origem.like(prefixo), Documento.status_download == DownloadStatus.SUCCESS,
+            Documento.url_origem.startswith(prefixo, autoescape=True), Documento.status_download == DownloadStatus.SUCCESS,
             Documento.tamanho_bytes.is_not(None))
     ).one()
     if not n:
         return None
     vazias = s.execute(
-        select(func.count()).where(Documento.url_origem.like(prefixo),
+        select(func.count()).where(Documento.url_origem.startswith(prefixo, autoescape=True),
                                    Documento.status_download == DownloadStatus.SEM_DADOS)
     ).scalar_one()
     return float(media), n / (n + vazias)

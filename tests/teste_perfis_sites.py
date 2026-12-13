@@ -52,9 +52,10 @@ check(h.perfil_para("https://site-fragil.gov.br/a") == {} and "download.inep.gov
 with open(h.PERFIS_ARQUIVO, "w", encoding="utf-8") as f:
     json.dump({"lento.gov.br": {"ritmo_s": 3}}, f)
 os.utime(h.PERFIS_ARQUIVO, (os.path.getatime(h.PERFIS_ARQUIVO), os.path.getmtime(h.PERFIS_ARQUIVO) + 10))
-esperas, relogio = [], [100.0]
+esperas, relogio = [], [1000.0]
+_sleep, _time = h.time.sleep, h.time.time
 h.time.sleep = lambda s: (esperas.append(round(s, 2)), relogio.__setitem__(0, relogio[0] + s))
-h.time.monotonic = lambda: relogio[0]
+h.time.time = lambda: relogio[0]
 h._ultimo_acesso.clear()
 h.respeitar_ritmo("https://lento.gov.br/1")
 check(esperas == [], "primeiro acesso: nao espera")
@@ -66,5 +67,41 @@ h.respeitar_ritmo("https://lento.gov.br/3")
 check(esperas == [2.0], "acesso depois de muito tempo: nao espera")
 h.respeitar_ritmo("https://outro-site.gov.br/1")
 check(esperas == [2.0], "site sem perfil: nunca espera")
+
+# dois "processos" (duas reservas seguidas sem relogio andar) dividem UM ritmo, nao um cada
+esperas.clear()
+relogio[0] += 100.0
+h.respeitar_ritmo("https://lento.gov.br/a")   # processo 1
+h.respeitar_ritmo("https://lento.gov.br/b")   # processo 2, no mesmo instante
+check(esperas == [3.0], f"duas requisicoes no mesmo instante: a segunda espera o ritmo inteiro ({esperas})")
+h.time.sleep, h.time.time = _sleep, _time
+
+# --- o gancho vale em TODA requisicao, mesmo de um cliente criado sem endereco ---
+import httpx  # noqa: E402
+
+with open(h.PERFIS_ARQUIVO, "w", encoding="utf-8") as f:
+    json.dump({"gancho.gov.br": {"cabecalhos": {"Referer": "https://gancho.gov.br/"}}}, f)
+os.utime(h.PERFIS_ARQUIVO, (os.path.getatime(h.PERFIS_ARQUIVO), os.path.getmtime(h.PERFIS_ARQUIVO) + 20))
+req = httpx.Request("GET", "https://gancho.gov.br/dados")
+sem_url = h.new_client()
+check(h._hook_perfil in sem_url.event_hooks["request"], "cliente criado SEM endereco tambem leva o gancho do perfil")
+h._hook_perfil(req)
+check(req.headers.get("Referer") == "https://gancho.gov.br/", "o gancho poe os cabecalhos do perfil na requisicao")
+sem_url.close()
+meu = lambda r: None  # noqa: E731
+c = h.new_client(event_hooks={"request": [meu]})
+check(c.event_hooks["request"] == [h._hook_perfil, meu], "hooks que o chamador ja passava continuam")
+c.close()
+
+# --- valores com tipo errado no arquivo sao descartados, nao derrubam a requisicao ---
+with open(h.PERFIS_ARQUIVO, "w", encoding="utf-8") as f:
+    json.dump({"ruim.gov.br": {"ritmo_s": "5s", "cabecalhos": "x", "proxy": 5, "cadeia": ""},
+               "misto.gov.br": {"ritmo_s": "2", "cabecalhos": {"A": 1}}}, f)
+os.utime(h.PERFIS_ARQUIVO, (os.path.getatime(h.PERFIS_ARQUIVO), os.path.getmtime(h.PERFIS_ARQUIVO) + 30))
+check(h.perfil_para("https://ruim.gov.br/x") == {}, "entrada toda com tipo errado: perfil vazio, sem erro")
+check(h.perfil_para("https://misto.gov.br/x") == {"ritmo_s": 2.0, "cabecalhos": {"A": "1"}},
+      f"entrada mista: o que e valido e convertido ({h.perfil_para('https://misto.gov.br/x')})")
+h.respeitar_ritmo("https://ruim.gov.br/x")
+check(True, "requisicao a um site com perfil ruim nao quebra")
 
 raise SystemExit(1 if falhas else 0)
