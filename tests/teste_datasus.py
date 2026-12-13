@@ -66,6 +66,7 @@ baixados = []
 _arquivos_real = datasus._arquivos
 datasus._arquivos = lambda slug: ARQS
 datasus._baixa = lambda d, n: baixados.append(n) or b""
+datasus._info = lambda d, n: (None, None)  # sem rede: nao pergunta tamanho/data ao FTP
 datasus.dbc_para_dbf = lambda dados: DBF
 
 res = list(datasus.linhas("datasus_sinasc", {"ano": 2020}, None))

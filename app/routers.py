@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auto_dados, coleta, config, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
+from app import auto_dados, bruto, coleta, config, datasus, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -40,7 +40,7 @@ from app.schemas import (
 from app.tasks import (
     ERROS_PERMANENTES, avancar_fila, descartar_falhas, descartar_paginas_fila_erros,
     desconectar_drive, drive_conectado, pasta_drive_do_link, salvar_conexao_drive, start_envio_drive,
-    fonte_do_documento, marcar_como_avisados, refazer_falhas,
+    coletas_reprocessaveis, fonte_do_documento, marcar_como_avisados, refazer_falhas, reprocessar_bruto,
     requeue_dead_letters, start_coleta_job, start_dataset_job, start_job_for_secretaria,
 )
 
@@ -471,6 +471,38 @@ def update_secretaria(sec_id: uuid.UUID, req: SecretariaUpdate, s: Session = Dep
     s.commit()
     s.refresh(sec)
     return sec
+
+
+@router.get("/bruto")
+def listar_bruto(s: Session = Depends(get_session)):
+    """Zona bruta (piloto DATASUS): o que esta guardado e quantas coletas da para reprocessar."""
+    saida = []
+    for slug in datasus.FONTES:
+        mans = bruto.manifestos(slug)
+        if not mans:
+            continue
+        periodos = sorted((m["ano"], m.get("mes") or 0) for m in mans)
+        itens, sem = coletas_reprocessaveis(s, slug)
+        fmt = lambda p: f"{p[1]:02d}/{p[0]}" if p[1] else str(p[0])  # noqa: E731
+        saida.append({"slug": slug, "nome": _DATASET_PT.get(slug, slug), "arquivos": len(mans),
+                      "bytes": sum(m["bytes"] for m in mans), "de": fmt(periodos[0]), "ate": fmt(periodos[-1]),
+                      "reprocessaveis": len(itens), "sem_bruto": sem})
+    return saida
+
+
+@router.post("/bruto/{slug}/reprocessar")
+def reprocessar(slug: str, s: Session = Depends(get_session)):
+    """Refaz os CSVs a partir do bruto guardado, sem baixar de novo."""
+    if slug not in datasus.FONTES or not datasus.guarda_bruto(slug):
+        raise HTTPException(404, "Esse conjunto não tem zona bruta")
+    andando = s.execute(select(ScrapingJob.id).where(
+        ScrapingJob.tipo == "reprocessar", ScrapingJob.status == JobStatus.RUNNING).limit(1)).first()
+    if andando:
+        raise HTTPException(409, "Já há um reprocessamento em andamento")
+    job, n, sem = reprocessar_bruto(s, slug)
+    if job is None:
+        raise HTTPException(400, "Não há coleta com bruto guardado para reprocessar: colete de novo uma vez")
+    return {"job_id": str(job.id), "itens": n, "sem_bruto": sem}
 
 
 @router.post("/coletas/testar")
@@ -1184,6 +1216,7 @@ _DATASET_PT = {
     "inep_encceja": "INEP — Encceja (microdados)", "inep_outros": "INEP — ANA, IDD, PNERA, TALIS e ENEM por escola",
     "inep_documentos": "INEP — documentos, notas técnicas e dicionários",
     "refazer": "Nova tentativa das falhas",
+    "reprocessar": "Reprocessamento (sem baixar de novo)",
     "drive": "Envio para o Google Drive",
 }
 
@@ -1284,9 +1317,10 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             t["descricao"] = f"pasta {sub}" if sub else "todos os arquivos"
             t.update(concluidos=pd["feitos"], total=pd["total"], percentual=pd["percentual"],
                      texto=pd["texto"], falhas=0, baixados=None)
-        elif job.tipo == "refazer":
-            t["fonte"] = _DATASET_PT["refazer"]
-            t["descricao"] = f"{total} item(ns) com falha tentados de novo"
+        elif job.tipo in ("refazer", "reprocessar"):
+            t["fonte"] = _DATASET_PT[job.tipo]
+            t["descricao"] = (f"{total} item(ns) com falha tentados de novo" if job.tipo == "refazer"
+                              else f"{total} arquivo(s) refeitos a partir do bruto guardado")
             t["percentual"] = min(100, round(feitos * 100 / total, 1)) if total else None
             t["texto"] = f"{feitos} de {total} refeitos" + (f" · {ok} recuperados" if ok else "")
         elif job.tipo == "crawl":

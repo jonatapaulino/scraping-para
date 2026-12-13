@@ -1144,6 +1144,30 @@ function dispensarTarefa(id) {
 
 // ---------- Saude: teste das fontes e ocorrencias ----------
 const TIPO_OCORRENCIA = { falha: "falhas", fila_parada: "fila parada", fonte: "fonte", disco: "disco" };
+// zona bruta: o que da para reprocessar sem baixar de novo
+async function loadBruto() {
+  let linhas;
+  try { linhas = await api("/bruto"); } catch (e) { return; }
+  $("bruto-box").hidden = !linhas.length;
+  $("bruto-lista").innerHTML = `<div class="prev-wrap"><table><thead><tr><th>dado</th><th>arquivos</th><th>tamanho</th><th>período</th><th>coletas</th><th></th></tr></thead><tbody>` +
+    linhas.map((b) => `<tr><td>${esc(b.nome)}</td><td>${num(b.arquivos)}</td><td>${fmtBytes(b.bytes)}</td><td class="nowrap">${esc(b.de)} a ${esc(b.ate)}</td>` +
+      `<td>${num(b.reprocessaveis)} prontas` + (b.sem_bruto ? ` · ${num(b.sem_bruto)} sem bruto` : "") + `</td>` +
+      `<td>${b.reprocessaveis ? `<button type="button" class="mini" data-reprocessar="${esc(b.slug)}" data-n="${b.reprocessaveis}">↻ Reprocessar</button>` : ""}</td></tr>`).join("") +
+    "</tbody></table></div>";
+}
+$("bruto-lista").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-reprocessar]");
+  if (!b || !confirm(`Refazer ${b.dataset.n} CSV(s) a partir dos arquivos brutos guardados? Nada é baixado de novo.`)) return;
+  b.disabled = true;
+  try {
+    const r = await postJson(`/bruto/${b.dataset.reprocessar}/reprocessar`, {});
+    toast(`Reprocessando ${r.itens} arquivo(s). Acompanhe no Painel.`);
+  } catch (err) {
+    toast(err.message, true);
+    b.disabled = false;
+  }
+});
+
 async function loadSaude() {
   try {
     const d = await api("/saude");
@@ -1506,6 +1530,7 @@ function irPara(secao, atualizaHash = true) {
   if (atualizaHash && location.hash !== "#" + secao) history.replaceState(null, "", "#" + secao);
   window.scrollTo(0, 0);
   if (secao === "saude") loadSaude();
+  if (secao === "documentos") loadBruto();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ir]");

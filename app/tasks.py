@@ -28,7 +28,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
 from sqlalchemy.orm import aliased
 
-from app import auto_dados, broker, coleta, config, drive, guarda_disco, http_client, notificacoes, spa_js, storage, transparencia, vigia
+from app import auto_dados, broker, coleta, config, datasus, drive, guarda_disco, http_client, notificacoes, spa_js, storage, transparencia, vigia
 from app.celery_app import celery
 from app.database import SessionLocal, engine, init_db
 from app.models import (
@@ -149,6 +149,10 @@ def finish_task_unit(session, job_id: uuid.UUID | None) -> None:
     session.commit()
 
 
+# tarefas feitas de documentos que ja existiam: terminam quando nenhum deles esta PENDING
+TIPOS_POR_DOCUMENTO = ("refazer", "reprocessar")
+
+
 def _conclui_se_drenou(session, *job_ids) -> None:
     """Tarefas 'refazer' terminam quando nao resta documento PENDING delas. O
     contador nao basta: um documento pode ser fechado por uma tentativa ANTIGA
@@ -164,7 +168,7 @@ def _conclui_se_drenou(session, *job_ids) -> None:
             session.execute(
                 update(ScrapingJob)
                 .where(ScrapingJob.id == jid, ScrapingJob.status == JobStatus.RUNNING,
-                       ScrapingJob.tipo == "refazer")
+                       ScrapingJob.tipo.in_(TIPOS_POR_DOCUMENTO))
                 .values(status=JobStatus.COMPLETED, completed_at=datetime.now(timezone.utc))
             )
     session.commit()
@@ -1639,7 +1643,8 @@ def reconcile_stalled():
 
     with SessionLocal() as s:
         presas = s.execute(
-            select(ScrapingJob.id).where(ScrapingJob.status == JobStatus.RUNNING, ScrapingJob.tipo == "refazer")
+            select(ScrapingJob.id).where(ScrapingJob.status == JobStatus.RUNNING,
+                                      ScrapingJob.tipo.in_(TIPOS_POR_DOCUMENTO))
         ).scalars().all()
         _conclui_se_drenou(s, *presas)
 
@@ -1870,6 +1875,8 @@ def fetch_dataset_mes(self, payload: dict):
     orgao = payload.get("orgao")
     siglas = orgao.split("+") if orgao else None
     rotulo = transparencia.recorte_label(recorte)
+    # "reprocessar": refaz o CSV a partir do bruto guardado (cada task define o seu valor)
+    datasus.SO_BRUTO.set(bool(payload.get("reprocessar")))
 
     if _job_cancelado(job_id):
         log.info("Job %s cancelado — coleta %s %s descartada", job_id, dataset, rotulo)
@@ -2367,6 +2374,55 @@ def refazer_falhas(session, fonte=None, motivo=None, incluir_permanentes=False):
             _fecha_documento(session, doc.id, job.id, status_download=DownloadStatus.FAILED,
                              erro="Não consegui pôr na fila de download")
     return job, len(itens), sem_como
+
+
+def coletas_reprocessaveis(session, slug: str) -> tuple[list, int]:
+    """([(documento, payload)], quantas coletas prontas nao tem bruto) de um conjunto do DATASUS."""
+    docs = session.execute(
+        select(Documento).where(
+            Documento.status_download == DownloadStatus.SUCCESS,
+            Documento.url_origem.startswith(f"transparencia://{slug}/"),
+        )
+    ).scalars().all()
+    itens, sem = [], 0
+    for doc in docs:
+        t = _tarefa_para(doc)
+        if t is None:
+            sem += 1
+            continue
+        payload = t[1]
+        siglas = payload["orgao"].split("+") if payload.get("orgao") else None
+        if datasus.tem_bruto(slug, payload["recorte"], siglas):
+            itens.append((doc, {**payload, "reprocessar": True}))
+        else:
+            sem += 1
+    return itens, sem
+
+
+def reprocessar_bruto(session, slug: str):
+    """Refaz os CSVs de um conjunto a partir do bruto guardado, sem baixar de novo.
+    Devolve (job ou None, quantos, quantas coletas ficaram de fora por nao ter bruto)."""
+    itens, sem = coletas_reprocessaveis(session, slug)
+    if not itens:
+        return None, 0, sem
+    sec = get_or_create_transparencia(session)
+    job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING, tipo="reprocessar",
+                      total_pdfs_encontrados=len(itens))
+    session.add(job)
+    session.flush()
+    session.add(JobPending(job_id=job.id, pending=len(itens)))
+    for doc, payload in itens:
+        payload["job_id"] = str(job.id)
+        doc.status_download, doc.job_id, doc.erro = DownloadStatus.PENDING, job.id, None
+    session.commit()
+    for doc, payload in itens:
+        try:
+            fetch_dataset_mes.apply_async(args=[payload])
+        except Exception:
+            log.exception("Reprocessar: falha ao enfileirar %s", doc.url_origem)
+            _fecha_documento(session, doc.id, job.id, status_download=DownloadStatus.FAILED,
+                             erro="Não consegui pôr na fila")
+    return job, len(itens), sem
 
 
 def descartar_falhas(session, fonte=None, motivo=None, so_permanentes=False) -> int:
