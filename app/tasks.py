@@ -18,7 +18,7 @@ import httpx
 import pika
 from bs4 import BeautifulSoup
 from celery import Task
-from celery.signals import worker_ready
+from celery.signals import worker_process_init, worker_ready
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, OperationalError as SAOperationalError
@@ -28,7 +28,7 @@ from sqlalchemy.orm import aliased
 
 from app import auto_dados, broker, coleta, config, drive, http_client, notificacoes, spa_js, storage, transparencia
 from app.celery_app import celery
-from app.database import SessionLocal, init_db
+from app.database import SessionLocal, engine, init_db
 from app.models import (
     ColetaFila,
     CrawledPage,
@@ -76,11 +76,22 @@ DEAD_REQUEUEABLE = (
 )
 
 
+@worker_process_init.connect
+def descarta_conexoes_herdadas(**_kwargs):
+    """Cada processo-filho do Celery (criado no inicio e a cada --max-tasks-per-child) herda do pai
+    as conexoes do pool. Dois processos na MESMA conexao misturam as respostas do banco e geram
+    erros esporadicos ("can't change 'autocommit' now", "result object does not return rows").
+    close=False: larga as conexoes herdadas sem fechar o socket que o pai ainda usa."""
+    engine.dispose(close=False)
+
+
 @worker_ready.connect
 def _on_worker_ready(**_kwargs):
     # migracoes idempotentes tambem no worker: num rebuild ele pode subir antes
     # da API e gravar um valor novo (ex.: SEM_DADOS) que o banco ainda nao tem
     init_db(attempts=10, delay=3)
+    # o processo principal nao usa o banco depois disso: nao deixa conexao aberta para os filhos herdarem
+    engine.dispose()
     storage.pronto(attempts=5, delay=3)
     # arquivos de versoes antigas ficaram so para o root: corrige em segundo plano
     import threading
