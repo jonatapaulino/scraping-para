@@ -55,7 +55,7 @@ check(status(auto) == "CONCLUIDA" and status(auto2) == "RODANDO" and status(manu
 velho = datetime.now(timezone.utc) - timedelta(hours=20)
 
 
-def monta(com_download_recente):
+def monta(com_download_recente, espera_recente=False):
     with SessionLocal() as s:
         sec = Secretaria(sigla=f"P{uuid.uuid4().hex[:6]}".upper(), url_base="http://x/")
         s.add(sec)
@@ -65,7 +65,8 @@ def monta(com_download_recente):
         s.flush()
         s.add(JobPending(job_id=job.id, pending=1))
         esperando = Documento(secretaria_id=sec.id, job_id=job.id, url_origem=f"x://{uuid.uuid4()}",
-                              status_download=DownloadStatus.PENDING, created_at=velho)
+                              status_download=DownloadStatus.PENDING, created_at=velho,
+                              proxima_tentativa=(datetime.now(timezone.utc) + timedelta(minutes=10)) if espera_recente else None)
         s.add(esperando)
         if com_download_recente:
             s.add(Documento(secretaria_id=sec.id, job_id=job.id, url_origem=f"x://{uuid.uuid4()}",
@@ -75,12 +76,16 @@ def monta(com_download_recente):
         return esperando.id
 
 
-andando, parada = monta(True), monta(False)
+andando, parada, pausada = monta(True), monta(False), monta(False, espera_recente=True)
 tasks.reconcile_stalled()
 with SessionLocal() as s:
     check(s.get(Documento, andando).status_download == DownloadStatus.PENDING,
           "coleta que continua baixando: a parte antiga segue esperando a vez")
     check(s.get(Documento, parada).status_download == DownloadStatus.FAILED,
           "coleta parada: a parte antiga e marcada como perdida (como antes)")
+
+with SessionLocal() as s:
+    check(s.get(Documento, pausada).status_download == DownloadStatus.PENDING,
+          "parte pausada por falta de espaco (espera marcada ha pouco): nao e dada como perdida")
 
 raise SystemExit(1 if falhas else 0)

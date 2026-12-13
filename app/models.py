@@ -111,6 +111,8 @@ class Documento(Base):
     erro: Mapped[str | None] = mapped_column(Text, nullable=True)
     # quando entrou num e-mail de aviso (None = ainda nao avisado)
     notificado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # quando a proxima nova tentativa desta parte esta marcada (so enquanto PENDING e esperando)
+    proxima_tentativa: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     secretaria: Mapped[Secretaria] = relationship(back_populates="documentos")
     job: Mapped[ScrapingJob] = relationship(back_populates="documentos")

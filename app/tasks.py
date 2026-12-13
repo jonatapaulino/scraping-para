@@ -180,6 +180,7 @@ def _fecha_documento(session, documento_id: uuid.UUID, job_id: uuid.UUID | None,
         .with_for_update()
     ).first()
     anterior, job_do_doc = (linha[0], linha[1]) if linha else (None, None)
+    values.setdefault("proxima_tentativa", None)  # fechou: nao esta mais esperando nova tentativa
     if values.get("status_download") in (DownloadStatus.SUCCESS, DownloadStatus.SEM_DADOS):
         values.setdefault("erro", None)  # deu certo: apaga o motivo de uma falha antiga
     session.execute(update(Documento).where(Documento.id == documento_id).values(**values))
@@ -294,6 +295,32 @@ class DeadLetterTask(Task):
     """Ao esgotar os retries, publica o payload na DLX para analise manual."""
 
     abstract = True
+
+    def on_retry(self, exc, task_id, args, kwargs, einfo):
+        """A parte vai esperar para tentar de novo: grava QUANDO, para o painel mostrar
+        "esperando nova tentativa as HH:MM" em vez de parecer travada."""
+        try:
+            payload = args[0] if args else kwargs
+            doc_id = payload.get("documento_id") if isinstance(payload, dict) else None
+            if not doc_id:
+                return
+            quando = getattr(getattr(einfo, "exception", None), "when", None)
+            if isinstance(quando, (int, float)):
+                proxima = datetime.now(timezone.utc) + timedelta(seconds=quando)
+            elif isinstance(quando, datetime):
+                proxima = quando if quando.tzinfo else quando.replace(tzinfo=timezone.utc)
+            else:
+                return
+            motivo = motivo_legivel(getattr(exc, "exc", None) or exc)
+            with SessionLocal() as s:
+                s.execute(
+                    update(Documento)
+                    .where(Documento.id == uuid.UUID(doc_id), Documento.status_download == DownloadStatus.PENDING)
+                    .values(proxima_tentativa=proxima, erro=f"Esperando nova tentativa: {motivo}"[:500])
+                )
+                s.commit()
+        except Exception:
+            log.exception("Nao consegui registrar a espera pela nova tentativa")
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         payload = args[0] if args else kwargs
@@ -495,7 +522,7 @@ def _cabecalho_remoto(url: str) -> tuple[int | None, datetime | None]:
     """Tamanho e data de modificacao informados pelo site, SEM baixar o arquivo
     (requisicao HEAD). (None, None) se o site nao informa ou recusa HEAD."""
     try:
-        with http_client.new_client(timeout=15, verify=http_client.verify_para(url)) as c:
+        with http_client.new_client(url, timeout=15) as c:
             resp = c.head(url)
         if resp.status_code >= 400:
             return None, None
@@ -601,6 +628,27 @@ def _baixa_doc_pdf(dataset: str, doc: dict, seen: Optional[dict] = None) -> bool
     return True
 
 
+def _adia_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
+    """Coleta pausada por falta de espaco: reagenda a MESMA parte para daqui a 15 min e marca a espera.
+    Nao usa self.retry: no Celery `max_retries=None` significa "o limite padrao" (5), e a parte falharia
+    depois de ~75 min de pausa. Reenviar a mensagem nao tem limite de vezes."""
+    proxima = datetime.now(timezone.utc) + timedelta(seconds=900)
+    gb = round(guarda_disco.LIMITE_RETOMA / guarda_disco.GB)
+    try:
+        with SessionLocal() as s:
+            s.execute(
+                update(Documento)
+                .where(Documento.id == documento_id, Documento.status_download == DownloadStatus.PENDING)
+                .values(proxima_tentativa=proxima,
+                        erro=f"Pausada por falta de espaço em disco: volta sozinha quando passar de {gb} GB livres")
+            )
+            s.commit()
+    except Exception:
+        log.exception("Nao consegui registrar a pausa por espaco em disco")
+    opcoes = {"queue": config.Q_DISCOVERY} if payload.get("prioridade") else {}
+    fetch_dataset_mes.apply_async(args=[payload], countdown=900, **opcoes)
+
+
 def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
     """Orgaos de uma coleta sem selecao ("todos os orgaos"): os padrao do dado, se ele define,
     senao todos da lista. Assim o DATASUS/IBGE nao viram o Brasil inteiro sem querer."""
@@ -626,7 +674,7 @@ def _baixa_arquivo_bruto(dataset: str, doc: dict) -> tuple[int, bool]:
     if tam_local is not None and tam_remoto is not None and tam_local == tam_remoto:
         return tam_local, False
     with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp, \
-            http_client.new_client(verify=http_client.verify_para(doc["url"])) as c:
+            http_client.new_client(doc["url"]) as c:
         size, esperado, primeiros = 0, None, b""
         with c.stream("GET", doc["url"]) as resp:
             resp.raise_for_status()
@@ -879,7 +927,7 @@ def discover_page(self, payload: dict):
                     update(Documento)
                     .where(Documento.url_origem == doc_url)
                     .values(job_id=job_id, status_download=DownloadStatus.PENDING,
-                            created_at=func.now())
+                            created_at=func.now(), proxima_tentativa=None)
                     .returning(Documento.id)
                 ).scalar_one_or_none()
             if doc_id is None:
@@ -1441,6 +1489,7 @@ def reconcile_stalled():
             .where(
                 Documento.status_download == DownloadStatus.PENDING,
                 Documento.created_at < doc_cutoff,
+                or_(Documento.proxima_tentativa.is_(None), Documento.proxima_tentativa < doc_cutoff),
                 ~job_andando,
             )
             .limit(500)
@@ -1470,7 +1519,8 @@ def reconcile_stalled():
             select(Documento.id)
             .where(
                 Documento.job_id == ScrapingJob.id,
-                (Documento.created_at >= job_cutoff) | (Documento.downloaded_at >= job_cutoff),
+                (Documento.created_at >= job_cutoff) | (Documento.downloaded_at >= job_cutoff)
+                | (Documento.proxima_tentativa >= job_cutoff),
             )
             .exists()
         )
@@ -1665,7 +1715,7 @@ def discover_dataset(self, payload: dict):
                     update(Documento)
                     .where(refazer)
                     .values(job_id=job_id, status_download=DownloadStatus.PENDING,
-                            created_at=func.now())
+                            created_at=func.now(), proxima_tentativa=None)
                     .returning(Documento.id)
                 ).scalar_one_or_none()
             if doc_id is None:
@@ -1731,8 +1781,8 @@ def fetch_dataset_mes(self, payload: dict):
         return
 
     if guarda_disco.bloqueada(bool(payload.get("prioridade"))):
-        log.info("Pouco espaco em disco: %s %s espera (tenta de novo em 15 min)", dataset, rotulo)
-        raise self.retry(countdown=900, max_retries=None)  # espera sem gastar as tentativas
+        log.info("Pouco espaco em disco: %s %s espera (confere de novo em 15 min)", dataset, rotulo)
+        return _adia_por_disco(payload, documento_id)
 
     if spec.bruto:
         return _fetch_bruto(dataset, spec, job_id, documento_id, recorte, siglas)

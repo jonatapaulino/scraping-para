@@ -41,7 +41,7 @@ class _Cliente:
         return _Resp(PAGINA)
 
 
-espelho.http_client.new_client = lambda **kw: _Cliente()
+espelho.http_client.new_client = lambda *a, **kw: _Cliente()
 itens = espelho.listar("https://x/")
 check([i[0] for i in itens] == ["csv/", "15_PA.zip", "Todas_as_UFs.zip", "LEIA%20ME%20%c3%a7.pdf"],
       f"listagem: pasta-mae ignorada, nomes percent-encoded: {[i[0] for i in itens]}")
@@ -96,7 +96,7 @@ class _ClienteInep(_Cliente):
         return r
 
 
-espelho.http_client.new_client = lambda **kw: _ClienteInep()
+espelho.http_client.new_client = lambda *a, **kw: _ClienteInep()
 espelho._inep_cache.clear()
 check([p["ano"] for p in espelho.periodos("inep_censo_escolar")] == [2022, 2023], "INEP: um periodo por ano achado na pagina")
 arq = list(espelho.arquivos("inep_censo_escolar", {"ano": 2023}, None))

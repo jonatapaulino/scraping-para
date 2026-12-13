@@ -746,7 +746,12 @@ const rotuloPeriodo = (v) => {
 // estimativa de tamanho (e se cabe no disco) para mostrar na confirmacao
 async function textoEstimativa(corpo) {
   try {
-    const e = await api("/fila/estimar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    toast("Calculando o tamanho estimado…");
+    const espera = new Promise((_, rejeita) => setTimeout(() => rejeita(new Error("demorou")), 15000));  // nao trava a confirmacao
+    const e = await Promise.race([
+      api("/fila/estimar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }),
+      espera,
+    ]);
     if (e.unidades == null) return "";
     let t = `\n• Partes: ${num(e.unidades)}`;
     if (e.bytes) {
@@ -1081,6 +1086,10 @@ async function loadProgressoTarefas() {
           : falhou
             ? `✗ Interrompida${quando ? " em " + quando : ""} — ${t.texto}${falhas}`
             : `${t.texto}${falhas}`;
+        // partes que falharam e estao esperando nova tentativa (ou pausadas por falta de espaco)
+        const espera = t.espera && !feito
+          ? ` · ⏳ ${t.espera.partes} parte(s) esperando nova tentativa (a próxima às ${fmtHora(t.espera.proxima)})`
+          : "";
         const fechar = t.situacao === "RUNNING"
           ? `<button class="mini" data-cancel="${esc(t.job_id)}" title="Interrompe a tarefa">cancelar</button>`
           : `<button class="mini" data-dispensar="${esc(t.job_id)}" title="Remover da lista">×</button>`;
@@ -1088,7 +1097,7 @@ async function loadProgressoTarefas() {
         return `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(t.fonte)}</b> <span class="hint">${esc(t.descricao)}</span></span>` +
           `<span class="nowrap">${badge(t.situacao)} ${fechar}</span></div>` +
           `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}` +
-          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total, t.ja_existiam || 0)}<div class="hint">${esc(texto)}</div></div>`;
+          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total, t.ja_existiam || 0)}<div class="hint">${esc(texto + espera)}</div></div>`;
       })
       .join("");
     };

@@ -57,7 +57,7 @@ def _nome_seguro(txt: str) -> str:
 
 def listar(url: str) -> list[tuple[str, bool, Optional[int]]]:
     """[(href percent-encoded, e_pasta, tamanho)] de uma pasta do servidor."""
-    with http_client.new_client() as c:
+    with http_client.new_client(url) as c:
         resp = c.get(url)
         resp.raise_for_status()
         pagina = resp.content.decode("latin-1")
@@ -143,7 +143,7 @@ FONTES: dict[str, dict] = {
 # ---------------------------------------------------------------- INEP / MEC
 # Os microdados do INEP ficam em download.inep.gov.br (HTTPS). Esse servidor nao envia o certificado
 # intermediario; o cliente HTTP do sistema o completa com um certificado publico conferido contra a
-# raiz (http_client.CADEIA_EXTRA) — a verificacao do HTTPS continua ligada. A lista de arquivos vem
+# raiz (perfil do site em http_client) — a verificacao do HTTPS continua ligada. A lista de arquivos vem
 # das paginas de microdados do gov.br.
 INEP_PAGINAS = "https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/microdados/"
 _INEP_LINK = re.compile(r"""https://download\.inep\.gov\.br[^"'<> ]+\.(?:zip|rar|7z|csv|xlsx?|pdf|docx?|ods)""", re.I)
@@ -160,7 +160,7 @@ def _inep_arquivos(paginas: list) -> list[dict]:
         return hit[1]
     achados: dict = {}
     for pg in paginas:
-        with http_client.new_client() as c:
+        with http_client.new_client(INEP_PAGINAS + pg) as c:
             resp = c.get(INEP_PAGINAS + pg)
             resp.raise_for_status()
             texto = resp.text
