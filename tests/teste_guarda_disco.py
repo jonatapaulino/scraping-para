@@ -19,6 +19,7 @@ def check(cond, msg):
 g.CAMINHO = os.path.join(tempfile.mkdtemp(), "estado.json")
 GB = g.GB
 g.LIMITE_PAUSA, g.LIMITE_RETOMA, g.LIMITE_CRITICO = 500 * GB, 550 * GB, 100 * GB  # os limites reais deste teste
+g.total_bytes = lambda: 4000 * GB  # a maquina de testes tem disco pequeno e a guarda se desligaria: simula o servidor (4 TB)
 
 # --- histerese: pausa em 500, so volta acima de 550 ---
 check(not g.deve_pausar(800 * GB, False), "800 GB livres: nao pausa")
