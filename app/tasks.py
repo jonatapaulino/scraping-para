@@ -1,4 +1,5 @@
 import csv
+import ftplib
 import hashlib
 import mimetypes
 import io
@@ -1068,7 +1069,10 @@ def download_document(self, payload: dict):
         try:
             with http_client.new_client() as c:
                 try:
-                    size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
+                    if bruto and url.lower().startswith("ftp://"):
+                        size, first = coleta.baixar_ftp(url, tmp, sha)
+                    else:
+                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     alt = _fallback_url(url, base_url) if 400 <= code < 500 else None
@@ -1079,6 +1083,14 @@ def download_document(self, payload: dict):
                     tmp.truncate(0)
                     sha = hashlib.sha256()
                     size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha)
+        except ftplib.error_perm as exc:  # FTP: arquivo nao existe ou sem permissao
+            with SessionLocal() as s:
+                _fecha_documento(
+                    s, documento_id, job_id, status_download=DownloadStatus.FAILED,
+                    erro=f"{ERRO_LINK_QUEBRADO} (FTP: {str(exc)[:80]})",
+                )
+            log.warning("Download FTP terminal (%s): %s", exc, url)
+            return
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             if 400 <= code < 500 and code not in (408, 429):
