@@ -135,6 +135,11 @@ async function loadOverview() {
     $("guardado-n").textContent = num(g.arquivos);
     $("guardado-tam").textContent = g.bytes == null ? "" : fmtBytes(g.bytes);
     $("espaco-livre").textContent = g.livre_bytes == null ? "–" : fmtBytes(g.livre_bytes);
+    const d = r.disco || {};
+    $("espaco-aviso").textContent = d.pausada
+      ? `⏸ coleta pausada: abaixo de ${d.limite_pausa_gb} GB (volta acima de ${d.limite_retoma_gb} GB)`
+      : (d.limite_pausa_gb ? `pausa a coleta abaixo de ${d.limite_pausa_gb} GB` : "");
+    $("espaco-aviso").style.color = d.pausada ? "var(--yellow)" : "";
 
     $("docs-24h").textContent = `${num(r.ultimas_24h.baixados)} baixados · ${num(r.ultimas_24h.falhas)} falhas`;
     $("docs-fail").textContent = num(r.falhas.total);

@@ -57,6 +57,8 @@ def main() -> int:
                 "EMPENHOS_API_BASE": "http://127.0.0.1:9/indisponivel",
                 "DOWNLOAD_DELAY_SECONDS": "0",
                 "DISCOVERY_DELAY_SECONDS": "0",
+                # a maquina de testes tem pouco disco: a guarda de disco fica desligada (a suite dela liga)
+                "DISCO_LIMITE_PAUSA_GB": "0", "DISCO_LIMITE_RETOMA_GB": "0", "DISCO_LIMITE_CRITICO_GB": "0",
             }
             inicio = time.monotonic()
             r = subprocess.run(
