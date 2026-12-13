@@ -416,6 +416,7 @@
           <option value="csv">CSV (arquivo de texto)</option>
           <option value="tabela_html">Página com tabela (HTML)</option>
           <option value="arquivos">Lista de arquivos (baixa Drive e links do portal)</option>
+          <option value="pasta">Pasta / página com arquivos (baixa zip, planilhas, PDFs…)</option>
         </select>
         <input id="col-url" class="grow" placeholder="https://site.pa.gov.br/api/dados?pagina={page}" maxlength="2000" required title="Use {page} na URL se o site tem várias páginas (ela é trocada por 1, 2, 3…), ou {offset} + passo se ele pagina por posição">
         <button type="button" id="col-descobrir" title="Olha o link e sugere como coletar">🪄 Descobrir</button>
@@ -429,7 +430,7 @@
         <label title="Primeiro número que entra no {page}">começa em: <input id="col-ini" type="number" min="0" value="1" style="width:70px"></label>
         <label title="Para APIs que paginam por posição (WFS): quantos registros vêm por página. Use {offset} na URL.">por página: <input id="col-passo" type="number" min="0" max="100000" value="0" style="width:80px"></label>
         <label title="GeoJSON: guarda também o desenho de cada item (a tabela fica bem maior)"><input type="checkbox" id="col-geom"> incluir geometria</label>
-        <label id="col-render-label" hidden title="Carrega a página num Chrome de verdade (para tabelas montadas por JavaScript)"><input type="checkbox" id="col-render"> página com JavaScript</label>
+        <label id="col-render-label" hidden title="Carrega a página num Chrome de verdade (para tabelas ou listas de arquivos montadas por JavaScript)"><input type="checkbox" id="col-render"> página com JavaScript</label>
       </div>
       <details>
         <summary>avançado — cabeçalhos (ex.: token de acesso)</summary>
@@ -499,6 +500,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=41"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>

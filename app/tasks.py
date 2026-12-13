@@ -275,8 +275,9 @@ def _enqueue_compensate(session, job_id, enqueue_fn, on_fail):
 
 ERRO_LINK_QUEBRADO = "Link quebrado ou bloqueado"
 ERRO_NAO_PDF = "Não é PDF"
+ERRO_NAO_ARQUIVO = "Não é um arquivo"
 # motivos que nao adianta tentar de novo (o arquivo nao existe / nao e PDF)
-ERROS_PERMANENTES = (ERRO_LINK_QUEBRADO, ERRO_NAO_PDF)
+ERROS_PERMANENTES = (ERRO_LINK_QUEBRADO, ERRO_NAO_PDF, ERRO_NAO_ARQUIVO)
 
 
 def motivo_legivel(exc: BaseException) -> str:
@@ -1019,6 +1020,8 @@ def download_document(self, payload: dict):
         sec = s.get(Secretaria, doc.secretaria_id)
         base_url = sec.url_base if sec else None
         sigla = sec.sigla if sec else "unknown"
+        # fonte 'pasta': guarda o arquivo como veio (zip, planilha...), sem exigir PDF
+        bruto = bool(sec and sec.coleta and sec.coleta.get("modo") == "pasta")
         doc_secretaria_id = doc.secretaria_id
         # re-download (force) de um doc que ja gravou o proprio arquivo: mantem o
         # caminho. Docs dedup (hash NULL) apontam pro arquivo de OUTRO doc — nao
@@ -1066,7 +1069,17 @@ def download_document(self, payload: dict):
                 log.warning("Download %d terminal (link quebrado): %s", code, url)
                 return
             raise
-        if truncated_magic or len(first) < len(PDF_MAGIC):
+        if bruto:
+            if size == 0 or first.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+                with SessionLocal() as s:
+                    _fecha_documento(
+                        s, documento_id, job_id,
+                        magic_byte_valido=False, status_download=DownloadStatus.FAILED,
+                        erro=f"{ERRO_NAO_ARQUIVO} (o link abre uma página ou veio vazio)",
+                    )
+                log.warning("Link de pasta abriu uma pagina: %s", url)
+                return
+        elif truncated_magic or len(first) < len(PDF_MAGIC):
             with SessionLocal() as s:
                 _fecha_documento(
                     s, documento_id, job_id,
@@ -1104,7 +1117,12 @@ def download_document(self, payload: dict):
 
         path = caminho_proprio or _minio_path(sigla, url)
 
-        _publica_arquivo(tmp, path, size, _TIPOS.get(os.path.splitext(path)[1].lower(), "application/pdf"))
+        _publica_arquivo(
+            tmp, path, size,
+            _TIPOS.get(os.path.splitext(path)[1].lower())
+            or (mimetypes.guess_type(path)[0] or "application/octet-stream") if bruto else
+            _TIPOS.get(os.path.splitext(path)[1].lower(), "application/pdf"),
+        )
 
         with SessionLocal() as s:
             try:
@@ -1968,9 +1986,12 @@ def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str,
     arquivo citado (Drive / planilha do Google / arquivo do proprio portal) na fila de
     download, como se um robo de PDFs o tivesse achado. Nao gera CSV."""
     try:
-        urls = coleta.urls_de_arquivos(
-            coleta.buscar_linhas(cfg, pausa=config.DISCOVERY_DELAY_SECONDS), cfg.url
-        )
+        if cfg.modo == "pasta":
+            urls = [l["url"] for l in coleta.buscar_linhas(cfg)]
+        else:
+            urls = coleta.urls_de_arquivos(
+                coleta.buscar_linhas(cfg, pausa=config.DISCOVERY_DELAY_SECONDS), cfg.url
+            )
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
         if 400 <= code < 500 and code not in (408, 429):
@@ -2053,7 +2074,7 @@ def coletar_fonte(self, payload: dict):
         )
         s.commit()
 
-    if cfg.modo == "arquivos":
+    if cfg.modo in ("arquivos", "pasta"):
         return _coleta_de_arquivos(job_id, secretaria_id, sigla, cfg)
 
     agora = datetime.now(timezone.utc)

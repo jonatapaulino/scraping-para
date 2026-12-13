@@ -86,8 +86,9 @@ arcc = por["https://servicos.arcgis.com/a/arcgis/rest/services/Obras/FeatureServ
 check(arcc["sugestao"]["passo"] == 1000 and "resultOffset={offset}" in arcc["sugestao"]["url"], "ArcGIS achado por tras do painel: coleta paginada pronta")
 check(all(coleta.ColetaConfig(url=c["url"], **{k: v for k, v in c["sugestao"].items() if k != "url"}) for c in r["candidatas"] if c["sugestao"]),
       "toda sugestao e uma configuracao valida")
-check([a["nome"] for a in r["arquivos"]] == ["base.csv", "leia.pdf", "y.zip"] and r["arquivos"][0]["sugestao"]["modo"] == "csv" and r["arquivos"][1]["sugestao"] is None,
-      "arquivos oferecidos na pagina: lista; so o CSV tem sugestao (zip e pdf nao sao lidos como tabela)")
+check([a["nome"] for a in r["arquivos"]] == ["base.csv", "leia.pdf", "y.zip"] and r["arquivos"][0]["sugestao"]["modo"] == "csv" and r["arquivos"][1]["sugestao"]["modo"] == "pasta"
+      and r["arquivos"][2]["sugestao"]["modo"] == "pasta" and r["pasta"] == {"modo": "pasta", "url": "https://painel.gov.br/"},
+      "arquivos oferecidos na pagina: o CSV vira CSV; zip e pdf viram 'pasta' (baixados como estao)")
 check("repetir sozinha" in r["explicacao"] and "3 arquivo" in r["explicacao"], f"a explicacao resume: {r['explicacao']}")
 check(r["bloqueios"] == [], "pagina sem CAPTCHA nem login: sem avisos")
 

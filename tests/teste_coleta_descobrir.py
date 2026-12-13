@@ -135,7 +135,7 @@ serve(b"<html><body>oi</body></html>", "text/html")
 check(coleta.detectar("https://x.pa.gov.br/p")["sugestao"] is None, "pagina sem nada: nao inventa sugestao")
 serve(b"%PDF-1.4", "application/pdf")
 d = coleta.detectar("https://x.pa.gov.br/a.pdf")
-check(d["sugestao"] is None and "pdf" in d["explicacao"], "PDF: diz que nao reconhece, em vez de sugerir errado")
+check(d["tipo"] == "arquivo" and d["sugestao"]["modo"] == "pasta", "PDF: e um arquivo - sugere baixar como esta (modo pasta), nao ler como tabela")
 serve(b'{"a": ', "application/json", truncou=True)
 check(coleta.detectar("https://x.pa.gov.br/grande")["sugestao"]["modo"] == "json", "JSON grande demais para ler inteiro: sugere o modo JSON mesmo assim")
 
