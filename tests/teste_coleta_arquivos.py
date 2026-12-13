@@ -160,4 +160,18 @@ with SessionLocal() as s:
 tasks._coleta_de_arquivos(jp_id, sec_id, "LISTA_T", coleta.ColetaConfig(url="https://dados.pa.gov.br/pub/", modo="pasta"))
 check(sorted(enfileirados) == ["https://dados.pa.gov.br/pub/a.zip", "https://dados.pa.gov.br/pub/b.xlsx"], f"task 'pasta': enfileira cada arquivo da pagina ({enfileirados})")
 
+# --- pasta + disco cheio: o download espera (nao baixa, nao falha) e volta depois ---
+job_d, docs_d = nova_fonte("DISCO_T", "pasta")
+reenviados, antes = [], len(publicados)
+tasks.download_document.apply_async = lambda args, countdown=None: reenviados.append(countdown)
+bloq_original = tasks.guarda_disco.bloqueada
+tasks.guarda_disco.bloqueada = lambda *a, **k: True
+tasks.download_document.run({"url": docs_d[0][0], "job_id": str(job_d), "documento_id": str(docs_d[0][1])})
+tasks.guarda_disco.bloqueada = bloq_original
+with SessionLocal() as s:
+    d = s.get(Documento, docs_d[0][1])
+    check(d.status_download == DownloadStatus.PENDING and d.proxima_tentativa is not None and "espaço em disco" in (d.erro or ""),
+          f"disco cheio: o documento fica esperando, com aviso ({d.status_download})")
+check(reenviados == [900] and len(publicados) == antes, f"...reagenda em 15 min e nao grava nada ({reenviados})")
+
 raise SystemExit(1 if falhas else 0)

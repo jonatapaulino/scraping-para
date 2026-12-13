@@ -21,6 +21,7 @@ pagina): ``{offset}`` vira 0, passo, 2*passo...
 ``detectar(url)`` olha um link e sugere a configuracao (modo, caminho, paginacao): e o "cole o link e va".
 """
 import csv
+import ftplib
 import hashlib
 import io
 import ipaddress
@@ -57,14 +58,20 @@ class ColetaConfig(BaseModel):
     @classmethod
     def _url_ok(cls, v: str) -> str:
         v = v.strip()
-        if not re.match(r"^https?://[^\s/]+", v):
-            raise ValueError("URL invalida — use http(s)://host/caminho")
+        if not re.match(r"^(https?|ftp)://[^\s/]+", v):
+            raise ValueError("URL invalida — use http(s)://host/caminho (ou ftp://host/pasta/ no modo pasta)")
         return v
 
     @field_validator("caminho", "cabecalhos")
     @classmethod
     def _trim(cls, v: str) -> str:
         return v.strip()
+
+    @model_validator(mode="after")
+    def _ftp_so_na_pasta(self):
+        if self.url.lower().startswith("ftp://") and self.modo != "pasta":
+            raise ValueError("Endereço ftp:// só funciona no modo 'Pasta / página com arquivos'")
+        return self
 
     @model_validator(mode="after")
     def _offset_precisa_de_passo(self):
@@ -348,9 +355,108 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
     return list(achados.values())
 
 
+def _partes_ftp(url: str) -> tuple[str, int, str]:
+    p = urlparse(url)
+    return p.hostname or "", p.port or 21, unquote(p.path) or "/"
+
+
+def _conectar_ftp(host: str, porta: int) -> ftplib.FTP:
+    """FTP anonimo (so leitura). Endereco interno e barrado como em qualquer outra coleta."""
+    checa_destino(f"ftp://{host}")
+    f = ftplib.FTP(timeout=60)
+    f.connect(host, porta)
+    f.login()
+    f.set_pasv(True)
+    return f
+
+
+_LINHA_DOS = re.compile(r"^\d{2}-\d{2}-\d{2,4}\s+\d{1,2}:\d{2}\s*[AP]?M?\s+(<DIR>|\d+)\s+(.+)$", re.I)
+
+
+def _entradas_ftp(f: ftplib.FTP, caminho: str) -> list[tuple[str, bool, int | None]]:
+    """[(nome, e_pasta, tamanho)] pelo comando LIST (Unix ou Windows/IIS), que todo servidor entende."""
+    linhas: list[str] = []
+    f.retrlines(f"LIST {caminho}", linhas.append)
+    out = []
+    for ln in linhas:
+        ln = ln.rstrip()
+        m = _LINHA_DOS.match(ln)
+        if m:
+            eh_pasta = m.group(1).upper() == "<DIR>"
+            out.append((m.group(2), eh_pasta, None if eh_pasta else int(m.group(1))))
+            continue
+        partes = ln.split(None, 8)
+        if len(partes) == 9 and partes[0][:1] in "-d":  # atalhos (l) ficam de fora: podem apontar para qualquer lugar
+            out.append((partes[8], partes[0][0] == "d", int(partes[4]) if partes[4].isdigit() else None))
+    return [e for e in out if e[0] not in (".", "..")]
+
+
+def listar_ftp(cfg: ColetaConfig) -> list[dict]:
+    """Modo pasta num servidor FTP publico: lista os arquivos (com subpastas, ate `max_paginas` pastas)."""
+    host, porta, caminho = _partes_ftp(cfg.url)
+    filtro = re.compile(cfg.caminho, re.I) if cfg.caminho else None
+    base = f"ftp://{host}" + (f":{porta}" if porta != 21 else "")
+    achados: dict[str, dict] = {}
+    with _conectar_ftp(host, porta) as f:
+        try:
+            f.cwd(caminho)
+        except ftplib.error_perm:  # nao e pasta: o proprio link e um arquivo
+            nome = caminho.rsplit("/", 1)[-1]
+            try:
+                f.voidcmd("TYPE I")
+                tam = f.size(caminho)
+            except ftplib.Error:
+                tam = None
+            return [{"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
+                     "url": base + quote(caminho), "tamanho": tam}]
+        raiz = caminho if caminho.endswith("/") else caminho + "/"
+        fila, visitadas = [raiz], 0
+        while fila and visitadas < cfg.max_paginas and len(achados) < MAX_ARQUIVOS_PASTA:
+            pasta = fila.pop(0)
+            visitadas += 1
+            for nome, eh_pasta, tam in _entradas_ftp(f, pasta):
+                if eh_pasta:
+                    fila.append(pasta + nome + "/")
+                elif filtro is None or filtro.search(nome):
+                    u = base + quote(pasta + nome)
+                    achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
+                                  "url": u, "tamanho": tam}
+    return list(achados.values())[:MAX_ARQUIVOS_PASTA]
+
+
+def baixar_ftp(url: str, tmp, sha) -> tuple[int, bytes]:
+    """Baixa um arquivo de um FTP publico para `tmp`, atualizando `sha`. Devolve (tamanho, primeiros bytes).
+    ftplib.error_perm (arquivo nao existe/sem permissao) sobe como esta; falha transitoria vira ConnectionError."""
+    host, porta, caminho = _partes_ftp(url)
+    primeiros = bytearray()
+    total = 0
+
+    def recebe(bloco: bytes) -> None:
+        nonlocal total
+        if len(primeiros) < 64:
+            primeiros.extend(bloco[: 64 - len(primeiros)])
+        sha.update(bloco)
+        tmp.write(bloco)
+        total += len(bloco)
+
+    try:
+        with _conectar_ftp(host, porta) as f:
+            f.voidcmd("TYPE I")
+            try:
+                esperado = f.size(caminho)
+            except ftplib.Error:
+                esperado = None
+            f.retrbinary(f"RETR {caminho}", recebe, blocksize=256 * 1024)
+    except (ftplib.error_temp, EOFError) as exc:
+        raise ConnectionError(f"FTP: {exc}") from exc
+    if esperado is not None and total != esperado:
+        raise ConnectionError(f"arquivo truncado ({total} de {esperado} bytes)")
+    return total, bytes(primeiros)
+
+
 def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
     if cfg.modo == "pasta":
-        return listar_arquivos(cfg)
+        return listar_ftp(cfg) if cfg.url.lower().startswith("ftp://") else listar_arquivos(cfg)
     checa_destino(url)
     if cfg.modo == "tabela_html" and cfg.renderizar:
         return linhas_tabela(http_client.render(url), cfg.caminho, url)
@@ -480,8 +586,12 @@ def detectar(url: str, camada: str = "") -> dict:
     Reconhece: API geografica WFS (lista as camadas; com ``camada`` monta a coleta), JSON/GeoJSON, CSV e pagina
     com tabela. O que nao cabe aqui (login, CAPTCHA, painel que so carrega por JavaScript) diz que nao reconheceu."""
     url = url.strip()
+    if re.match(r"^ftp://[^\s/]+", url, re.I):
+        return {"tipo": "ftp", "sugestao": {"modo": "pasta", "url": url}, "camadas": None,
+                "explicacao": "É um servidor FTP público. Vou listar a pasta e baixar os arquivos como estão; "
+                              "use o filtro para escolher só alguns e 'páginas' para entrar nas subpastas."}
     if not re.match(r"^https?://[^\s/]+", url):
-        raise ValueError("Endereço inválido — use http(s)://…")
+        raise ValueError("Endereço inválido — use http(s)://… ou ftp://…")
     arc = _arcgis(url)
     if arc:
         return {"tipo": "arcgis", "sugestao": arc, "camadas": None,

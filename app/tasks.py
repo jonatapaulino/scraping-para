@@ -1,4 +1,5 @@
 import csv
+import ftplib
 import hashlib
 import mimetypes
 import io
@@ -651,6 +652,23 @@ def _adia_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
     fetch_dataset_mes.apply_async(args=[payload], countdown=900, **opcoes)
 
 
+def _adia_download_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
+    """Download de pasta pausado por falta de espaco: volta daqui a 15 min (a pendencia do job continua contada)."""
+    gb = round(guarda_disco.LIMITE_RETOMA / guarda_disco.GB)
+    try:
+        with SessionLocal() as s:
+            s.execute(
+                update(Documento)
+                .where(Documento.id == documento_id, Documento.status_download == DownloadStatus.PENDING)
+                .values(proxima_tentativa=datetime.now(timezone.utc) + timedelta(seconds=900),
+                        erro=f"Pausada por falta de espaço em disco: volta sozinha quando passar de {gb} GB livres")
+            )
+            s.commit()
+    except Exception:
+        log.exception("Nao consegui registrar a pausa por espaco em disco")
+    download_document.apply_async(args=[payload], countdown=900)
+
+
 def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
     """Orgaos de uma coleta sem selecao ("todos os orgaos"): os padrao do dado, se ele define,
     senao todos da lista. Assim o DATASUS/IBGE nao viram o Brasil inteiro sem querer."""
@@ -1039,6 +1057,10 @@ def download_document(self, payload: dict):
     ):
         return
 
+    if bruto and guarda_disco.bloqueada():
+        # pasta de arquivos (zip grandes): respeita a guarda de disco como as outras coletas
+        return _adia_download_por_disco(payload, documento_id)
+
     sha = hashlib.sha256()
     size = 0
     first = b""
@@ -1047,7 +1069,10 @@ def download_document(self, payload: dict):
         try:
             with http_client.new_client() as c:
                 try:
-                    size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
+                    if bruto and url.lower().startswith("ftp://"):
+                        size, first = coleta.baixar_ftp(url, tmp, sha)
+                    else:
+                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     alt = _fallback_url(url, base_url) if 400 <= code < 500 else None
@@ -1058,6 +1083,14 @@ def download_document(self, payload: dict):
                     tmp.truncate(0)
                     sha = hashlib.sha256()
                     size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha)
+        except ftplib.error_perm as exc:  # FTP: arquivo nao existe ou sem permissao
+            with SessionLocal() as s:
+                _fecha_documento(
+                    s, documento_id, job_id, status_download=DownloadStatus.FAILED,
+                    erro=f"{ERRO_LINK_QUEBRADO} (FTP: {str(exc)[:80]})",
+                )
+            log.warning("Download FTP terminal (%s): %s", exc, url)
+            return
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             if 400 <= code < 500 and code not in (408, 429):
