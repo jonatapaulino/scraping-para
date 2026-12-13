@@ -536,6 +536,50 @@ function editarColeta(id) {
   $("col-form").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
+// preenche o formulario com uma sugestao e ja testa (mostra as colunas e as primeiras linhas)
+function colAplica(s) {
+  $("col-modo").value = s.modo;
+  if (s.url) $("col-url").value = s.url;
+  $("col-caminho").value = s.caminho || "";
+  $("col-max").value = s.max_paginas || 1;
+  $("col-ini").value = s.pagina_inicial ?? 1;
+  $("col-passo").value = s.passo || 0;
+  $("col-render").checked = !!s.renderizar;
+  colAjustaModo();
+  $("col-testar").click();
+}
+
+// modo detetive: abre a pagina num navegador de verdade e lista de onde ela busca os dados
+let colCandidatas = [], colArquivos = [];
+async function colInvestigar(url) {
+  $("col-preview").innerHTML = "🕵 Abrindo a página num navegador de verdade para ver de onde ela busca os dados… (pode levar até 2 minutos)";
+  const r = await api("/coletas/investigar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  colCandidatas = r.candidatas || [];
+  colArquivos = r.arquivos || [];
+  const avisos = (r.bloqueios || []).map((b) => `<div class="hint">⚠ ${esc(b)}</div>`).join("");
+  const linhas = colCandidatas.map((c, i) =>
+    `<tr><td class="nowrap">${esc(c.tipo)}</td><td title="${esc(c.url)}">${esc(c.url.length > 80 ? c.url.slice(0, 80) + "…" : c.url)}</td>` +
+    `<td>${c.registros ?? "muitos"}</td><td>${esc((c.colunas || []).slice(0, 5).join(", "))}</td>` +
+    `<td>${c.replicavel ? "✅ sim" : "✗ " + esc(c.motivo || "não")}</td>` +
+    `<td>${c.sugestao ? `<button type="button" class="mini" data-cand="${i}">usar esta</button>` : ""}</td></tr>`).join("");
+  const arqs = colArquivos.length
+    ? `<div class="hint">Arquivos que a página oferece: ` + colArquivos.slice(0, 12).map((a, i) =>
+        a.sugestao ? `<button type="button" class="mini" data-arq="${i}">${esc(a.nome)}</button>` : esc(a.nome)).join(" · ") + "</div>"
+    : "";
+  $("col-preview").innerHTML = `<div>🕵 ${esc(r.explicacao)}</div>${avisos}` +
+    (linhas ? `<div class="prev-wrap"><table><thead><tr><th>tipo</th><th>endereço</th><th>registros</th><th>colunas</th><th>repete sozinha?</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : "") + arqs;
+}
+$("col-preview").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-cand]");
+  if (c) return colAplica(colCandidatas[Number(c.dataset.cand)].sugestao);
+  const a = e.target.closest("[data-arq]");
+  if (a) { const s = colArquivos[Number(a.dataset.arq)]; colAplica({ ...s.sugestao, url: s.url }); }
+});
+
 // "Cole o link e va": o sistema olha o link, preenche o formulario e ja testa
 async function colDescobrir(camada) {
   const url = $("col-url").value.trim();
@@ -549,6 +593,7 @@ async function colDescobrir(camada) {
       body: JSON.stringify({ url, camada: camada || "" }),
     });
     $("col-preview").innerHTML = `<div>🪄 ${esc(r.explicacao)}</div>`;
+    if (r.investigar) { await colInvestigar(url); return; }
     if (r.camadas) {
       $("col-camada").innerHTML = '<option value="">— escolha a camada —</option>' +
         r.camadas.map((c) => `<option value="${esc(c.nome)}">${esc(c.titulo === c.nome ? c.nome : `${c.nome} — ${c.titulo}`)}</option>`).join("");
@@ -556,16 +601,7 @@ async function colDescobrir(camada) {
       return;
     }
     if (!r.sugestao) { $("col-camada-box").hidden = true; return; }
-    const s = r.sugestao;
-    $("col-modo").value = s.modo;
-    $("col-url").value = s.url;
-    $("col-caminho").value = s.caminho || "";
-    $("col-max").value = s.max_paginas || 1;
-    $("col-ini").value = s.pagina_inicial ?? 1;
-    $("col-passo").value = s.passo || 0;
-    $("col-render").checked = !!s.renderizar;
-    colAjustaModo();
-    $("col-testar").click();  // ja mostra as colunas e as primeiras linhas
+    colAplica(r.sugestao);
   } catch (err) {
     $("col-preview").textContent = "";
     toast(err.message, true);

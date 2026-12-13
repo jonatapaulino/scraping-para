@@ -129,8 +129,8 @@ check(d["tipo"] == "tabela_html" and d["sugestao"]["modo"] == "tabela_html" and 
 painel = b"<html><head><script src=a.js></script><script src=b.js></script><script>x</script></head><body><div id=app></div></body></html>"
 serve(painel, "text/html")
 d = coleta.detectar("https://x.pa.gov.br/painel")
-check(d["tipo"] == "javascript" and d["sugestao"]["renderizar"] is True and "CAPTCHA" in d["explicacao"],
-      "painel feito em JavaScript: sugere abrir no Chrome e avisa dos limites (API interna, login, CAPTCHA)")
+check(d["tipo"] == "javascript" and d["sugestao"] is None and d["investigar"] is True,
+      "painel feito em JavaScript: manda o detetive investigar (em vez de chutar um modo)")
 serve(b"<html><body>oi</body></html>", "text/html")
 check(coleta.detectar("https://x.pa.gov.br/p")["sugestao"] is None, "pagina sem nada: nao inventa sugestao")
 serve(b"%PDF-1.4", "application/pdf")

@@ -501,6 +501,16 @@ def detectar_coleta(req: DetectarIn):
         raise HTTPException(400, _erro_legivel(exc))
 
 
+@router.post("/coletas/investigar")
+def investigar_coleta(req: DetectarIn):
+    """Modo detetive: abre a pagina num navegador de verdade e lista de onde ela busca os dados (leva ate ~2 min)."""
+    try:
+        return coleta.investigar(req.url)
+    except Exception as exc:
+        log.info("Investigacao de coleta falhou: %s", exc)
+        raise HTTPException(400, _erro_legivel(exc))
+
+
 def _erro_legivel(exc: Exception) -> str:
     import httpx
 

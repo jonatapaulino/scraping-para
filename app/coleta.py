@@ -36,7 +36,7 @@ from urllib.parse import quote, urljoin, urlparse
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app import http_client
+from app import config, http_client
 
 
 class ColetaConfig(BaseModel):
@@ -101,10 +101,19 @@ def _eh_feicao(x) -> bool:
     return isinstance(x, dict) and x.get("type") == "Feature" and isinstance(x.get("properties"), dict)
 
 
+def _eh_arcgis(x) -> bool:
+    return isinstance(x, dict) and isinstance(x.get("attributes"), dict) and "geometry" in x
+
+
 def _registros(lista: list, incluir_geometria: bool = False) -> list[dict]:
     out = []
     for x in lista:
-        if _eh_feicao(x):  # GeoJSON: as propriedades viram colunas; o desenho so se pedido (pesa muito)
+        if _eh_arcgis(x):  # ArcGIS (FeatureServer/MapServer): {"attributes": {...}, "geometry": {...}}
+            r = _achata(x["attributes"])
+            if incluir_geometria and x.get("geometry"):
+                r["geometria"] = json.dumps(x["geometry"], ensure_ascii=False, separators=(",", ":"))
+            out.append(r)
+        elif _eh_feicao(x):  # GeoJSON: as propriedades viram colunas; o desenho so se pedido (pesa muito)
             r = _achata(x["properties"])
             if x.get("id") not in (None, ""):
                 r.setdefault("feicao_id", x["id"])
@@ -413,6 +422,10 @@ def detectar(url: str, camada: str = "") -> dict:
     url = url.strip()
     if not re.match(r"^https?://[^\s/]+", url):
         raise ValueError("Endereço inválido — use http(s)://…")
+    arc = _arcgis(url)
+    if arc:
+        return {"tipo": "arcgis", "sugestao": arc, "camadas": None,
+                "explicacao": "É uma camada ArcGIS (FeatureServer). Monto a coleta só com a tabela de dados (sem o desenho), 1000 por vez."}
     wfs = bool(re.search(r"service=wfs", url, re.I)) or bool(re.search(r"/(ows|wfs)(\?|$)", url, re.I))
     if wfs and camada:
         cfg = _config_wfs(url, camada)
@@ -441,7 +454,7 @@ def detectar(url: str, camada: str = "") -> dict:
         if not linhas:
             return {"tipo": "json", "sugestao": None, "camadas": None, "explicacao": "É um JSON, mas sem registros dentro."}
         return {"tipo": "geojson" if geo else "json",
-                "sugestao": {"modo": "json", "url": url, "caminho": "features" if geo else ""},
+                "sugestao": {"modo": "json", "caminho": "features" if geo else "", **_paginar(url)},
                 "camadas": None,
                 "explicacao": f"É {'um GeoJSON' if geo else 'um JSON'} com {len(linhas)} registro(s) e {len(linhas[0])} coluna(s)"
                               + (" (o desenho fica de fora; marque 'incluir geometria' se quiser)" if geo else "") + "."}
@@ -453,7 +466,7 @@ def detectar(url: str, camada: str = "") -> dict:
         linhas = linhas_csv(dados) if not truncou else linhas_csv(dados.rsplit(b"\n", 1)[0])
         if not linhas:
             return {"tipo": "csv", "sugestao": None, "camadas": None, "explicacao": "É um CSV, mas sem linhas."}
-        return {"tipo": "csv", "sugestao": {"modo": "csv", "url": url}, "camadas": None,
+        return {"tipo": "csv", "sugestao": {"modo": "csv", **_paginar(url)}, "camadas": None,
                 "explicacao": f"É um CSV com {len(linhas[0])} coluna(s): {', '.join(list(linhas[0])[:6])}{'…' if len(linhas[0]) > 6 else ''}."}
     if tipo in ("text/html", "application/xhtml+xml") or inicio.startswith((b"<!doctype", b"<html")):
         soup = BeautifulSoup(dados, "html.parser")
@@ -462,9 +475,239 @@ def detectar(url: str, camada: str = "") -> dict:
             return {"tipo": "tabela_html", "sugestao": {"modo": "tabela_html", "url": url}, "camadas": None,
                     "explicacao": f"A página tem {len(tabelas)} tabela(s); vou ler a maior."}
         if len(soup.find_all("script")) >= 3:
-            return {"tipo": "javascript", "sugestao": {"modo": "tabela_html", "url": url, "renderizar": True}, "camadas": None,
-                    "explicacao": "A página não traz tabela pronta: é montada por JavaScript. Sugeri abri-la num Chrome de verdade; "
-                                  "se o Testar não achar dados, os dados vêm de uma API interna (peça para investigar) ou exigem login/CAPTCHA."}
-        return {"tipo": "html", "sugestao": None, "camadas": None, "explicacao": "Página sem tabela nem dados que eu reconheça."}
+            return {"tipo": "javascript", "sugestao": None, "camadas": None, "investigar": True,
+                    "explicacao": "A página não traz tabela pronta: é montada por JavaScript. Vou abri-la num navegador de verdade para ver de onde ela busca os dados."}
+        return {"tipo": "html", "sugestao": None, "camadas": None, "investigar": True,
+                "explicacao": "Página sem tabela nem dados prontos. Vou abri-la num navegador de verdade para ver se ela busca dados por trás."}
     return {"tipo": tipo or "desconhecido", "sugestao": None, "camadas": None,
             "explicacao": f"Não reconheci o conteúdo ({tipo or 'tipo desconhecido'}). Para arquivos (zip, planilha, PDF) use o modo de arquivos de uma pasta."}
+
+
+# ---------- detetive: abre a pagina num Chrome de verdade e anota de onde vem o dado ----------
+
+INVESTIGA_SEGUNDOS = 150
+MAX_CANDIDATAS = 6
+_RUIDO = re.compile(
+    r"(google-analytics|googletagmanager|gtag/|doubleclick|facebook\.|hotjar|sentry|clarity\.ms|newrelic|"
+    r"/analytics|/collect\b|manifest\.json|i18n|/locale|translation|favicon|\.map(\?|$)|/sw\.js|"
+    r"recaptcha|gstatic|fonts\.googleapis|cloudflare|/beacon|/telemetry|/logs?\b)", re.I)
+_TIPO_DADO = ("json", "csv", "text/plain", "geo")
+_EXT_DADO = re.compile(r"\.(csv|json|geojson)(\?|$)", re.I)
+_EXT_ARQUIVO = re.compile(r"\.(zip|csv|xlsx?|json|geojson|gpkg|shp|kml|kmz|ods|pdf)(\?|$)", re.I)
+
+# Roda DENTRO do Chrome (Browserless /function). Bloqueia enderecos internos (o navegador nao pode ser usado
+# para olhar a rede do proprio sistema), nao carrega imagem/fonte/estilo e anota as respostas de dados.
+_JS_DETETIVE = r"""
+module.exports = async ({ page, context }) => {
+  const bloqueado = (h) => !h.includes('.') || h === 'localhost' || h.includes(':') ||
+    /^(0|10|127)\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    /^169\.254\./.test(h) || /\.(local|internal|localhost)$/.test(h);
+  const vistos = [];
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    try {
+      if (/^https?:/.test(req.url()) && bloqueado(new URL(req.url()).hostname)) return req.abort();
+      if (['image', 'media', 'font', 'stylesheet'].includes(req.resourceType())) return req.abort();
+    } catch (e) {}
+    req.continue();
+  });
+  page.on('response', async (resp) => {
+    try {
+      if (vistos.length >= 300) return;
+      const req = resp.request();
+      const tipo = req.resourceType();
+      if (!['xhr', 'fetch', 'document', 'other'].includes(tipo)) return;
+      const ct = (resp.headers()['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const item = { url: resp.url(), status: resp.status(), ct, metodo: req.method(), tipo, tamanho: null, corpo: null };
+      if (item.status < 400 && /json|csv|text\/plain|geo|xml/.test(ct)) {
+        const buf = await resp.buffer();
+        item.tamanho = buf.length;
+        item.corpo = buf.slice(0, 200000).toString('utf8');
+      }
+      vistos.push(item);
+    } catch (e) {}
+  });
+  await page.setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36');
+  await page.goto(context.url, { waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 4000));
+  const sinais = await page.evaluate(() => ({
+    titulo: document.title,
+    senha: !!document.querySelector('input[type=password]'),
+    captcha: !!document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey]'),
+    tabelas: document.querySelectorAll('table').length,
+    links: [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /\.(zip|csv|xlsx?|json|geojson|gpkg|shp|kml|kmz|ods|pdf)(\?|$)/i.test(h)).slice(0, 80),
+  })).catch(() => ({}));
+  return { data: { vistos, sinais, urlFinal: page.url() }, type: 'application/json' };
+};
+"""
+
+
+def _navegador(url: str) -> dict:
+    """Abre a pagina no Chrome (Browserless) e devolve {'vistos': [...], 'sinais': {...}, 'urlFinal': ...}."""
+    endpoint = f"{config.BROWSERLESS_URL}/function?token={config.BROWSERLESS_TOKEN}"
+    with http_client.new_client(timeout=INVESTIGA_SEGUNDOS) as c:
+        r = c.post(endpoint, json={"code": _JS_DETETIVE, "context": {"url": url}})
+        r.raise_for_status()
+        return r.json()
+
+
+_PARAM_PAGINA = re.compile(r"^(page|pagina|página|pag|p)$", re.I)
+_PARAM_POSICAO = re.compile(r"^(offset|startindex|start|skip|resultoffset)$", re.I)
+_PARAM_TAMANHO = re.compile(r"^(limit|count|pagesize|page_size|per_page|size|rows|top|resultrecordcount|maxfeatures)$", re.I)
+
+
+def _paginar(url: str) -> dict:
+    """Se a URL ja tem um parametro de pagina (page=1) ou de posicao (offset=0 + limit=100), devolve a URL com
+    {page}/{offset} no lugar e os campos de paginacao. Senao, so a URL."""
+    p = urlparse(url)
+    pares = [x.split("=", 1) if "=" in x else [x, ""] for x in p.query.split("&") if x]
+    tamanho = next((int(v) for k, v in pares if _PARAM_TAMANHO.match(k) and v.isdigit() and int(v) > 0), 0)
+    novos, achou = [], None
+    for k, v in pares:
+        if achou is None and _PARAM_POSICAO.match(k) and v.isdigit() and tamanho:
+            achou = "offset"
+            novos.append(f"{k}={{offset}}")
+        elif achou is None and _PARAM_PAGINA.match(k) and v.isdigit():
+            achou = ("page", int(v))
+            novos.append(f"{k}={{page}}")
+        else:
+            novos.append(f"{k}={v}" if v != "" or "=" in k else k)
+    if achou is None:
+        return {"url": url}
+    nova = p._replace(query="&".join(novos)).geturl().replace("%7Bpage%7D", "{page}").replace("%7Boffset%7D", "{offset}")
+    if achou == "offset":
+        return {"url": nova, "passo": tamanho, "max_paginas": 5000}
+    return {"url": nova, "pagina_inicial": achou[1], "max_paginas": 1000}
+
+
+def _arcgis(url: str) -> dict | None:
+    """URL de uma camada ArcGIS (.../FeatureServer/N ou /MapServer/N) -> coleta da tabela, sem o desenho, paginada."""
+    m = re.match(r"^(https?://[^?#]+/(?:FeatureServer|MapServer)/\d+)(?:/query)?(?:[?#].*)?$", url, re.I)
+    if not m:
+        return None
+    return {"modo": "json", "caminho": "features", "passo": 1000, "max_paginas": 5000, "pagina_inicial": 1,
+            "url": f"{m.group(1)}/query?where=1%3D1&outFields=*&returnGeometry=false&f=json"
+                   "&orderByFields=OBJECTID&resultOffset={offset}&resultRecordCount=1000"}
+
+
+def _avalia(v: dict) -> dict | None:
+    """Uma resposta anotada pelo Chrome -> candidata (ou None se nao parece dado)."""
+    url, ct = v.get("url") or "", (v.get("ct") or "").lower()
+    if v.get("status", 0) >= 400 or v.get("metodo") != "GET" or _RUIDO.search(url) or not v.get("corpo"):
+        return None
+    corpo = v["corpo"]
+    eh_json = "json" in ct or corpo.lstrip()[:1] in ("{", "[")
+    eh_csv = "csv" in ct or bool(re.search(r"\.csv(\?|$)", url, re.I))
+    if not (eh_json or eh_csv) or not any(t in ct for t in _TIPO_DADO) and not _EXT_DADO.search(url):
+        return None
+    truncado = (v.get("tamanho") or 0) > len(corpo.encode("utf-8", "ignore")) + 16
+    try:
+        if eh_json:
+            data = json.loads(corpo)
+            geo = isinstance(data, dict) and data.get("type") == "FeatureCollection"
+            linhas = linhas_json(data, "features" if geo else "")
+            tipo = "geojson" if geo else "json"
+        else:
+            linhas = linhas_csv(corpo.encode("utf-8") if not truncado else corpo.encode("utf-8").rsplit(b"\n", 1)[0])
+            tipo = "csv"
+    except Exception:
+        if not truncado:
+            return None
+        linhas, tipo, geo = [], "json" if eh_json else "csv", False  # grande demais para ler inteiro: confere depois
+    if not truncado and len(linhas) < 2:
+        return None  # configuracao, texto de tela, um unico valor...
+    return {"url": url, "tipo": tipo, "registros": None if truncado else len(linhas),
+            "colunas": list(linhas[0])[:12] if linhas else [], "tamanho": v.get("tamanho"),
+            "_geo": tipo == "geojson"}
+
+
+def _confere_replay(c: dict) -> None:
+    """Pede a mesma URL de novo, SEM os cookies e cabecalhos do navegador: se nao vier, a coleta automatica
+    tambem nao conseguiria (a API exige sessao ou chave)."""
+    try:
+        dados, tipo, truncou = _baixa_amostra(c["url"])
+        ok = True
+        if c["tipo"] != "csv" and not truncou:
+            ok = len(linhas_json(json.loads(dados), "features" if c["_geo"] else "")) >= 2
+        c["replicavel"], c["motivo"] = ok, "" if ok else "a resposta sem o navegador veio diferente"
+    except Exception as exc:
+        resp = getattr(exc, "response", None)
+        c["replicavel"] = False
+        c["motivo"] = (f"sem o navegador o site respondeu HTTP {resp.status_code}" if resp is not None
+                       else f"sem o navegador não consegui buscar ({str(exc)[:80] or type(exc).__name__})")
+
+
+def investigar(url: str) -> dict:
+    """Modo detetive: abre a pagina num Chrome de verdade, anota de onde ela busca os dados e diz quais dessas
+    fontes a coleta consegue repetir sozinha. Tambem avisa de CAPTCHA, login e paineis fechados (Power BI).
+
+    Devolve {"tipo": "investigacao", "explicacao", "candidatas": [{url, tipo, registros, colunas, replicavel,
+    motivo, sugestao}], "bloqueios": [...], "arquivos": [{url, nome, sugestao}]}."""
+    url = url.strip()
+    if not re.match(r"^https?://[^\s/]+", url):
+        raise ValueError("Endereço inválido — use http(s)://…")
+    checa_destino(url)
+    nav = _navegador(url)
+    vistos, sinais = nav.get("vistos") or [], nav.get("sinais") or {}
+    final = (nav.get("urlFinal") or url)
+
+    bloqueios = []
+    corpo_todo = " ".join((v.get("url") or "") for v in vistos).lower() + " " + final.lower()
+    if sinais.get("captcha"):
+        bloqueios.append("A página tem CAPTCHA: a coleta automática não consegue passar (e eu não vou contornar).")
+    if sinais.get("senha") or re.search(r"/(login|signin|entrar|auth)\b", final, re.I):
+        bloqueios.append("A página pede login. Sem uma conta e uma chave de acesso, não dá para coletar.")
+    if "powerbi.com" in corpo_todo or "analysis.windows.net" in corpo_todo:
+        bloqueios.append("É um painel Power BI: os dados só saem por chamadas internas frágeis. O melhor é achar a base de origem.")
+    if sum(1 for v in vistos if v.get("status") in (401, 403)) >= 2:
+        bloqueios.append("Várias chamadas de dados foram recusadas (401/403): a API exige acesso autorizado.")
+
+    candidatas, vistas = [], set()
+    for v in vistos:
+        cand = _avalia(v)
+        if cand and cand["url"] not in vistas:
+            vistas.add(cand["url"])
+            candidatas.append(cand)
+    candidatas.sort(key=lambda x: -(x["registros"] if x["registros"] is not None else 10**9))
+    candidatas = candidatas[:MAX_CANDIDATAS]
+    for cand in candidatas:
+        try:
+            checa_destino(cand["url"])
+        except ValueError:
+            cand["replicavel"], cand["motivo"] = False, "endereço interno bloqueado"
+            continue
+        _confere_replay(cand)
+        arc = _arcgis(cand["url"])
+        if arc:
+            cand["sugestao"] = arc
+        elif cand["tipo"] == "csv":
+            cand["sugestao"] = {"modo": "csv", **_paginar(cand["url"])}
+        else:
+            cand["sugestao"] = {"modo": "json", "caminho": "features" if cand["_geo"] else "", **_paginar(cand["url"])}
+        if not cand["replicavel"]:
+            cand["sugestao"] = None
+    for cand in candidatas:
+        cand.pop("_geo", None)
+
+    arquivos = []
+    for link in sinais.get("links") or []:
+        if link not in {a["url"] for a in arquivos} and _EXT_ARQUIVO.search(link):
+            nome = urlparse(link).path.rsplit("/", 1)[-1] or link
+            ext = _EXT_ARQUIVO.search(link).group(1).lower()
+            sug = {"modo": "csv", "url": link} if ext == "csv" else {"modo": "json", "url": link} if ext in ("json", "geojson") else None
+            arquivos.append({"url": link, "nome": nome, "sugestao": sug})
+
+    boas = [c for c in candidatas if c["replicavel"]]
+    if boas:
+        expl = f"Achei {len(boas)} fonte(s) de dados que a página usa e que a coleta consegue repetir sozinha. Escolha uma."
+    elif candidatas:
+        expl = "A página busca dados, mas nenhuma das chamadas dá para repetir fora do navegador (precisam de sessão ou chave)."
+    elif sinais.get("tabelas"):
+        expl = f"Não achei API, mas a página tem {sinais['tabelas']} tabela(s) na tela: use o modo 'Página com tabela' marcando 'página com JavaScript'."
+    else:
+        expl = "Não achei nenhuma fonte de dados que a coleta consiga repetir sozinha."
+    if arquivos:
+        expl += f" A página também oferece {len(arquivos)} arquivo(s) para baixar."
+    return {"tipo": "investigacao", "explicacao": expl, "sugestao": None, "camadas": None,
+            "candidatas": candidatas, "bloqueios": bloqueios, "arquivos": arquivos[:30],
+            "titulo": sinais.get("titulo") or ""}
