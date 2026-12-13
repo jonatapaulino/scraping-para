@@ -1,4 +1,5 @@
 """/resumo (cards do topo): situacoes que o usuario precisa entender."""
+import time
 import uuid
 
 from app import routers, storage, tasks
@@ -21,6 +22,9 @@ storage.salvar_bytes(b"y" * 3000, "IOEPA/diario_oficial/documentos/2025/x.pdf")
 
 def resumo():
     routers._CACHE_CURTO.clear()
+    storage.resumo_imediato()  # a contagem roda em segundo plano: espera terminar antes de conferir
+    while storage._contagem["rodando"]:
+        time.sleep(0.01)
     with SessionLocal() as s:
         return routers.resumo_painel(s)
 
