@@ -144,6 +144,35 @@ class ColetaFila(Base):
     concluida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Ocorrencia(Base):
+    """Algo que o sistema percebeu e que merece atencao: falhas novas, fila parada, fonte que parou
+    de responder, disco. Aparece na tela "Saude" e, se houver e-mail configurado, vai num aviso so."""
+
+    __tablename__ = "ocorrencia"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quando: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    tipo: Mapped[str] = mapped_column(String(24), index=True)  # falha | fila_parada | fonte | disco
+    titulo: Mapped[str] = mapped_column(String(200))
+    detalhe: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chave: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)  # o que e afetado (fonte, item da fila)
+    avisada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class FonteSaude(Base):
+    """Resultado do ultimo teste de cada fonte (dado aberto ou portal). O teste confere que o site
+    responde, que a lista de periodos/arquivos vem e que os links dos arquivos nao estao quebrados."""
+
+    __tablename__ = "fonte_saude"
+
+    chave: Mapped[str] = mapped_column(String(80), primary_key=True)  # slug do dado ou "portal:SIGLA"
+    nome: Mapped[str] = mapped_column(String(160))
+    ok: Mapped[bool] = mapped_column(Boolean)
+    detalhe: Mapped[str | None] = mapped_column(Text, nullable=True)
+    testada_em: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    desde: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # desde quando esta nesta situacao
+
+
 # --- Tabelas internas de infraestrutura (fora do contrato SDD) ---
 
 

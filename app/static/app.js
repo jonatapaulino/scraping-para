@@ -1055,6 +1055,47 @@ function dispensarTarefa(id) {
   } catch (e) {}
 }
 
+// ---------- Saude: teste das fontes e ocorrencias ----------
+const TIPO_OCORRENCIA = { falha: "falhas", fila_parada: "fila parada", fonte: "fonte", disco: "disco" };
+async function loadSaude() {
+  try {
+    const d = await api("/saude");
+    const nFontes = d.fontes.length;
+    $("saude-resumo").textContent = !nFontes
+      ? "Ainda não há teste: clique em “Testar agora” (ou espere o de domingo)."
+      : `${nFontes} fonte(s) testada(s)` + (d.com_problema ? ` — ${d.com_problema} com problema` : " — todas respondem") +
+        (d.ultimo_teste ? `. Último teste: ${fmtHora(d.ultimo_teste)}.` : "");
+    $("saude-tbody").innerHTML = nFontes
+      ? d.fontes.map((f) => `<tr><td>${esc(f.nome)}</td><td>${f.ok ? '<span class="badge SUCCESS">ok</span>' : '<span class="badge FAILED">com problema</span>'}</td>` +
+          `<td>${esc(f.detalhe || "")}</td><td class="nowrap">${fmtHora(f.testada_em)}</td><td class="nowrap">${fmtHora(f.desde)}</td></tr>`).join("")
+      : '<tr><td colspan="5" class="empty">nenhum teste feito ainda</td></tr>';
+    $("saude-email").textContent = d.email_configurado
+      ? "As ocorrências também são enviadas por e-mail, aos destinatários de Envios e avisos."
+      : "O e-mail não está configurado: as ocorrências aparecem só aqui. Configure em Envios e avisos para receber os avisos.";
+    $("saude-lista").innerHTML = d.ocorrencias.length
+      ? d.ocorrencias.map((o) => `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(o.titulo)}</b></span>` +
+          `<span class="nowrap hint">${esc(TIPO_OCORRENCIA[o.tipo] || o.tipo)} · ${fmtHora(o.quando)}</span></div>` +
+          (o.detalhe ? `<div class="hint" style="white-space:pre-line">${esc(o.detalhe)}</div>` : "") + `</div>`).join("")
+      : '<p class="empty">Nenhuma ocorrência — nada estranho foi percebido.</p>';
+    const p = $("saude-pastilha");
+    p.hidden = !d.com_problema;
+    p.textContent = d.com_problema || "";
+  } catch (e) {
+    $("saude-resumo").textContent = "Não consegui carregar a saúde das fontes.";
+  }
+}
+setInterval(() => { if (!document.hidden) loadSaude(); }, 60000);  // atualiza a pastilha do menu
+loadSaude();
+$("saude-testar").addEventListener("click", async () => {
+  try {
+    await api("/saude/testar", { method: "POST" });
+    toast("Testando as fontes. Em alguns minutos o resultado aparece aqui.");
+    setTimeout(loadSaude, 15000);
+  } catch (e) {
+    toast(e.message || "Não consegui iniciar os testes", true);
+  }
+});
+
 let progRedesenha = () => {};
 async function loadProgressoTarefas() {
   try {
@@ -1090,6 +1131,10 @@ async function loadProgressoTarefas() {
         const espera = t.espera && !feito
           ? ` · ⏳ ${t.espera.partes} parte(s) esperando nova tentativa (a próxima às ${fmtHora(t.espera.proxima)})`
           : "";
+        // os erros mais comuns desta tarefa (ate 3), para saber o que deu errado sem abrir nada
+        const erros = t.erros && t.erros.length
+          ? " · Erros: " + t.erros.map((e) => `${e.motivo.slice(0, 110)} (${e.partes})`).join("; ")
+          : "";
         const fechar = t.situacao === "RUNNING"
           ? `<button class="mini" data-cancel="${esc(t.job_id)}" title="Interrompe a tarefa">cancelar</button>`
           : `<button class="mini" data-dispensar="${esc(t.job_id)}" title="Remover da lista">×</button>`;
@@ -1097,7 +1142,7 @@ async function loadProgressoTarefas() {
         return `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(t.fonte)}</b> <span class="hint">${esc(t.descricao)}</span></span>` +
           `<span class="nowrap">${badge(t.situacao)} ${fechar}</span></div>` +
           `${pct == null ? "" : barra(Number(pct) || 0, feito, vazio)}` +
-          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total, t.ja_existiam || 0)}<div class="hint">${esc(texto + espera)}</div></div>`;
+          `${chips(t.baixados, t.falhas || 0, t.sem_dados || 0, t.total, t.ja_existiam || 0)}<div class="hint">${esc(texto + espera + erros)}</div></div>`;
       })
       .join("");
     };
@@ -1364,7 +1409,7 @@ loadRelatorio();
 
 // ---------- Menu lateral: uma seção por vez ----------
 const SECOES = { painel: "Painel", coletar: "Coletar", agenda: "Agendamentos", fontes: "Fontes",
-                 documentos: "Documentos", relatorios: "Relatórios", envios: "Envios e avisos" };
+                 documentos: "Documentos", relatorios: "Relatórios", saude: "Saúde", envios: "Envios e avisos" };
 function irPara(secao, atualizaHash = true) {
   if (!SECOES[secao]) secao = "painel";
   document.querySelectorAll("[data-view]").forEach((el) => el.classList.toggle("fora", el.dataset.view !== secao));
@@ -1373,6 +1418,7 @@ function irPara(secao, atualizaHash = true) {
   try { localStorage.setItem("secao", secao); } catch (e) {}
   if (atualizaHash && location.hash !== "#" + secao) history.replaceState(null, "", "#" + secao);
   window.scrollTo(0, 0);
+  if (secao === "saude") loadSaude();
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ir]");

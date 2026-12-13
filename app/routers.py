@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auto_dados, coleta, config, guarda_disco, notificacoes, storage, transparencia
+from app import auto_dados, coleta, config, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -668,6 +668,27 @@ def _dados_auto_out() -> dict:
     ]}
 
 
+@router.get("/saude")
+def saude(s: Session = Depends(get_session)):
+    """Tela Saude: situacao de cada fonte (ultimo teste) e as ocorrencias recentes."""
+    cfg = notificacoes.carregar()
+    return {**vigia.resumo(s), "ocorrencias": vigia.ocorrencias_recentes(s),
+            "email_configurado": bool(cfg["destinatarios"] and cfg["smtp_host"])}
+
+
+@router.post("/saude/testar", status_code=status.HTTP_202_ACCEPTED)
+def saude_testar():
+    """Testa todas as fontes agora (leva alguns minutos; o resultado aparece na tela Saude)."""
+    inicio = vigia._inicio_do_teste()
+    if inicio and datetime.now(timezone.utc) - inicio < timedelta(minutes=10):
+        raise HTTPException(409, "Os testes já estão rodando (começaram há menos de 10 minutos).")
+    try:
+        tasks.testar_fontes.apply_async(queue=config.Q_CONTROL)
+    except Exception:
+        raise HTTPException(503, "Não consegui pôr os testes na fila (RabbitMQ fora do ar?).")
+    return {"status": "enfileirado"}
+
+
 @router.get("/dados-automaticos")
 def dados_auto_estado():
     return _dados_auto_out()
@@ -1186,6 +1207,17 @@ def progresso_tarefas(s: Session = Depends(get_session)):
         ).all()
     } if jobs else {}
 
+    # os erros mais comuns de cada tarefa (ate 3): UMA consulta para todas
+    erros_por_job: dict = {}
+    if jobs:
+        for jid, erro, n in s.execute(
+            select(Documento.job_id, Documento.erro, func.count())
+            .where(Documento.job_id.in_([j.id for j, _ in jobs]), Documento.status_download == DownloadStatus.FAILED,
+                   Documento.erro.is_not(None))
+            .group_by(Documento.job_id, Documento.erro)
+        ).all():
+            erros_por_job.setdefault(jid, []).append((n, erro))
+
     tarefas = []
     for job, sigla in jobs:
         cont = dict(
@@ -1219,6 +1251,8 @@ def progresso_tarefas(s: Session = Depends(get_session)):
             "iniciada_em": job.started_at.isoformat() if job.started_at else None,
             "concluida_em": job.completed_at.isoformat() if job.completed_at else None,
         }
+        if job.id in erros_por_job:
+            t["erros"] = [{"motivo": e[:200], "partes": n} for n, e in sorted(erros_por_job[job.id], reverse=True)[:3]]
         if job.id in esperas:
             t["espera"] = {"partes": esperas[job.id][0], "proxima": esperas[job.id][1].isoformat()}
         if job.tipo == "drive":

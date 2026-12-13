@@ -34,6 +34,7 @@
     <button data-ir="fontes"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Fontes</button>
     <button data-ir="documentos"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg> Documentos</button>
     <button data-ir="relatorios"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V11M12 21V4M19 21v-7M3 21h18"/></svg> Relatórios</button>
+    <button data-ir="saude"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg> Saúde<span id="saude-pastilha" class="pastilha" hidden></span></button>
     <button data-ir="envios"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> Envios e avisos</button>
   </nav>
   <div class="lateral-rodape">
@@ -287,6 +288,27 @@
     <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
   </section>
 
+  <section class="panel" id="saude-fontes" data-view="saude">
+    <div class="panel-header">
+      <h2>Fontes — o sistema testa todas uma vez por semana</h2>
+      <div class="filters">
+        <button id="saude-testar" class="primary" title="Testa agora todos os dados e portais: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados. Leva alguns minutos.">↻ Testar agora</button>
+      </div>
+    </div>
+    <p class="hint" id="saude-resumo">carregando…</p>
+    <div class="tabela-rolavel"><table>
+      <thead><tr><th>Fonte</th><th>Situação</th><th>Detalhe</th><th>Testada em</th><th>Nesta situação desde</th></tr></thead>
+      <tbody id="saude-tbody"><tr><td colspan="5" class="empty">carregando…</td></tr></tbody>
+    </table></div>
+    <p class="hint">Um teste que encontra problema (site fora do ar, lista vazia, link que dá 404) vira uma ocorrência e, se o e-mail estiver configurado em <button class="mini" data-ir="envios">Envios e avisos</button>, um aviso.</p>
+  </section>
+
+  <section class="panel" id="saude-ocorrencias" data-view="saude">
+    <div class="panel-header"><h2>Ocorrências recentes</h2></div>
+    <p class="hint" id="saude-email"></p>
+    <div id="saude-lista" class="saude-lista"><p class="empty">carregando…</p></div>
+  </section>
+
   <section class="panel" id="auto-box" data-view="agenda">
     <div class="panel-header">
       <h2>🔄 Atualização automática dos dados abertos</h2>
@@ -470,6 +492,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=38"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>
