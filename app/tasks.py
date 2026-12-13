@@ -651,6 +651,23 @@ def _adia_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
     fetch_dataset_mes.apply_async(args=[payload], countdown=900, **opcoes)
 
 
+def _adia_download_por_disco(payload: dict, documento_id: uuid.UUID) -> None:
+    """Download de pasta pausado por falta de espaco: volta daqui a 15 min (a pendencia do job continua contada)."""
+    gb = round(guarda_disco.LIMITE_RETOMA / guarda_disco.GB)
+    try:
+        with SessionLocal() as s:
+            s.execute(
+                update(Documento)
+                .where(Documento.id == documento_id, Documento.status_download == DownloadStatus.PENDING)
+                .values(proxima_tentativa=datetime.now(timezone.utc) + timedelta(seconds=900),
+                        erro=f"Pausada por falta de espaço em disco: volta sozinha quando passar de {gb} GB livres")
+            )
+            s.commit()
+    except Exception:
+        log.exception("Nao consegui registrar a pausa por espaco em disco")
+    download_document.apply_async(args=[payload], countdown=900)
+
+
 def orgaos_do_recorte(spec, ano: int, mes: int) -> list[dict]:
     """Orgaos de uma coleta sem selecao ("todos os orgaos"): os padrao do dado, se ele define,
     senao todos da lista. Assim o DATASUS/IBGE nao viram o Brasil inteiro sem querer."""
@@ -1038,6 +1055,10 @@ def download_document(self, payload: dict):
         url, documento_id, job_id, sigla, caminho_proprio, tam_anterior, baixado_em
     ):
         return
+
+    if bruto and guarda_disco.bloqueada():
+        # pasta de arquivos (zip grandes): respeita a guarda de disco como as outras coletas
+        return _adia_download_por_disco(payload, documento_id)
 
     sha = hashlib.sha256()
     size = 0
