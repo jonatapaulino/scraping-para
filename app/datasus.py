@@ -252,6 +252,48 @@ def _arquivos(slug: str) -> list[dict]:
     return [achados[k] for k in sorted(achados, key=lambda k: (k[0], k[1], k[2] or 0, k[3]))]
 
 
+# Quanto o CSV (com colunas legiveis) pesa em relacao ao .dbc compactado da fonte, MEDIDO nas coletas
+# do Para (CSV guardado / .dbc na fonte). Para uma estimativa, nao para contabilidade.
+FATOR_CSV = {"datasus_sinasc": 6.0, "datasus_sim": 4.2, "datasus_sih": 7.8, "datasus_sia_pa": 9.4,
+             "datasus_cnes_st": 10.7, "datasus_cnes_lt": 9.5, "datasus_cnes_eq": 12.7, "datasus_cnes_pf": 3.2,
+             "datasus_cnes_sr": 13.4, "datasus_cnes_ep": 8.9, "datasus_cnes_hb": 5.8}
+_tam_cache: dict = {}
+
+
+def _tamanhos(dir_: str) -> dict:
+    """{nome do arquivo: bytes} de uma pasta do FTP (cache de 1 hora)."""
+    agora = time.time()
+    hit = _tam_cache.get(dir_)
+    if hit and agora - hit[0] < 3600:
+        return hit[1]
+    linhas: list[str] = []
+    with _ftp() as f:
+        f.dir(dir_, linhas.append)
+    out = {}
+    for ln in linhas:
+        p = ln.split()
+        if len(p) < 4:
+            continue
+        # a listagem pode vir no estilo DOS ("12-31-24 10:00AM 1847356 NOME") ou Unix ("-rw-r--r-- 1 u g 1847356 Dec 31 NOME")
+        tam = p[2] if p[2].isdigit() else (p[4] if len(p) > 4 and p[4].isdigit() else None)
+        if tam:
+            out[p[-1]] = int(tam)
+    _tam_cache[dir_] = (agora, out)
+    return out
+
+
+def estimar_bytes(slug: str, unidades: list[tuple[dict, str]]) -> int:
+    """Tamanho estimado do CSV para as unidades (recorte, UF): soma dos .dbc na fonte x fator medido."""
+    por_chave = {}
+    for a in _arquivos(slug):
+        por_chave.setdefault((a["uf"], a["ano"], a["mes"]), []).append(a)
+    total = 0
+    for recorte, uf in unidades:
+        for a in por_chave.get((str(uf).upper(), recorte.get("ano"), recorte.get("mes")), []):
+            total += _tamanhos(a["dir"]).get(a["nome"], 0)
+    return int(total * FATOR_CSV.get(slug, 8.0))
+
+
 def periodos(slug: str) -> list[dict]:
     vistos = {(a["ano"], a["mes"]) for a in _arquivos(slug) if a["uf"] in UFS}
     return [{"ano": ano, "mes": mes} for ano, mes in sorted(vistos, key=lambda x: (x[0], x[1] or 0))]

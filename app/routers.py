@@ -983,6 +983,14 @@ def enfileirar(req: FolhaStartRequest, s: Session = Depends(get_session)):
     return {"adicionados": len(slugs)}
 
 
+@router.post("/fila/estimar")
+def estimar_coleta(req: FolhaStartRequest, s: Session = Depends(get_session)):
+    """Tamanho estimado de uma coleta ANTES de enfileirar, e se ela cabe no disco sem pausar."""
+    from app import estimativa
+
+    return estimativa.estimar(s, req)
+
+
 @router.delete("/fila/{item_id}")
 def remover_da_fila(item_id: int, s: Session = Depends(get_session)):
     item = s.get(ColetaFila, item_id)
