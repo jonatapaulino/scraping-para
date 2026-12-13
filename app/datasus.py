@@ -19,9 +19,15 @@ import re
 import struct
 import tempfile
 import time
+from contextvars import ContextVar
 from typing import Iterator, Optional
 
+from app import bruto
+
 log = logging.getLogger(__name__)
+
+# True durante um "reprocessar": le so os arquivos brutos ja guardados, sem tocar no FTP
+SO_BRUTO: ContextVar[bool] = ContextVar("datasus_so_bruto", default=False)
 
 FTP_HOST = os.getenv("DATASUS_FTP_HOST", "ftp.datasus.gov.br")
 UFS = {
@@ -313,17 +319,85 @@ def _baixa(dir_: str, nome: str) -> bytes:
         return tmp.read()
 
 
-def linhas(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
-    """Linhas do recorte (ano ou ano+mes) para as UFs pedidas (padrao: so o Para; BR = todas)."""
+def _ufs(siglas: Optional[list]) -> set:
     ufs = {str(s).upper() for s in siglas} if siglas else set(PADRAO)
     if "BR" in ufs:
         ufs = set(UFS)
-    ufs &= set(UFS)
+    return ufs & set(UFS)
+
+
+def guarda_bruto(slug: str) -> bool:
+    """Fontes com dados pessoais (DESCARTAR) NAO guardam o bruto: ele teria CPF e nome das pessoas."""
+    return slug not in DESCARTAR
+
+
+def _info(dir_: str, nome: str) -> tuple:
+    """(tamanho, data de modificacao) do arquivo no FTP; None no que o servidor nao informar."""
+    tam = mdtm = None
+    try:
+        with _ftp() as f:
+            f.voidcmd("TYPE I")
+            tam = f.size(f"{dir_}/{nome}")
+            mdtm = f.sendcmd(f"MDTM {dir_}/{nome}").split()[-1]
+    except (ftplib.Error, OSError, EOFError):
+        pass
+    return tam, mdtm
+
+
+def _obtem(slug: str, a: dict) -> bytes:
+    """Conteudo do .dbc: o bruto guardado se o FTP ainda tem o mesmo arquivo (tamanho e data), senao baixa
+    e guarda."""
+    if not guarda_bruto(slug):
+        return _baixa(a["dir"], a["nome"])
+    man = bruto.manifesto(slug, a["uf"], a["nome"])
+    if man:
+        tam, mdtm = _info(a["dir"], a["nome"])
+        if tam == man["bytes"] and (mdtm is None or mdtm == man.get("mdtm")):
+            try:
+                dados = bruto.ler(man)
+                log.info("DATASUS: %s sem mudanca no FTP — usando o bruto guardado", a["nome"])
+                return dados
+            except ValueError as exc:
+                log.warning("DATASUS: %s — baixando de novo", exc)
+    log.info("DATASUS: baixando %s/%s", a["dir"], a["nome"])
+    dados = _baixa(a["dir"], a["nome"])
+    try:
+        _, mdtm = _info(a["dir"], a["nome"])
+        bruto.guardar(slug, a, dados, mdtm, f"ftp://{FTP_HOST}{a['dir']}/{a['nome']}")
+    except OSError:
+        log.exception("DATASUS: nao consegui guardar o bruto de %s (a coleta continua)", a["nome"])
+    return dados
+
+
+def _brutos(slug: str, recorte: dict, ufs: set) -> list[dict]:
+    achados = [m for m in bruto.manifestos(slug)
+               if m["uf"] in ufs and m["ano"] == recorte.get("ano") and m.get("mes") == recorte.get("mes")]
+    return sorted(achados, key=lambda m: (m["uf"], m["nome"]))
+
+
+def tem_bruto(slug: str, recorte: dict, siglas: Optional[list]) -> bool:
+    """True se ha bruto guardado para TODAS as UFs da coleta (da para reprocessar)."""
+    ufs = _ufs(siglas)
+    return bool(ufs) and {m["uf"] for m in _brutos(slug, recorte, ufs)} == ufs
+
+
+def linhas(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:
+    """Linhas do recorte (ano ou ano+mes) para as UFs pedidas (padrao: so o Para; BR = todas)."""
+    ufs = _ufs(siglas)
+    if SO_BRUTO.get():
+        if not tem_bruto(slug, recorte, siglas):
+            raise ValueError("Não há arquivo bruto guardado para este período: colete de novo")
+        # sem a tabela de municipios o CSV bom seria trocado por um sem os nomes: melhor tentar depois
+        if TRADUCOES.get(slug, {}).get("municipios") and not _municipios():
+            raise ConnectionError("Tabela de municípios do IBGE indisponível agora")
+        for m in _brutos(slug, recorte, ufs):
+            for row in linhas_dbf(dbc_para_dbf(bruto.ler(m))):
+                yield enriquecer(slug, {"UF_ARQUIVO": m["uf"], **row})
+        return
     for a in _arquivos(slug):
         if a["uf"] not in ufs or a["ano"] != recorte["ano"] or a["mes"] != recorte.get("mes"):
             continue
-        log.info("DATASUS: baixando %s/%s", a["dir"], a["nome"])
-        for row in linhas_dbf(dbc_para_dbf(_baixa(a["dir"], a["nome"]))):
+        for row in linhas_dbf(dbc_para_dbf(_obtem(slug, a))):
             yield enriquecer(slug, {"UF_ARQUIVO": a["uf"], **row})
 
 

@@ -199,13 +199,13 @@ def resumo_imediato() -> dict:
 
 def listar(prefixo: str = "") -> Iterator[str]:
     """Chaves (caminhos relativos, com '/') de todos os arquivos sob `prefixo`.
-    Ignora temporarios de escrita ('.parcial-*') e a pasta _manutencao."""
+    Ignora temporarios de escrita ('.parcial-*'), a pasta _manutencao e a zona bruta (_bruto)."""
     base = raiz()
     inicio = caminho(prefixo) if prefixo else base
     if not inicio.exists():
         return
     for dirpath, dirs, files in os.walk(inicio):
-        dirs[:] = [d for d in dirs if not d.startswith(("_manutencao", "."))]
+        dirs[:] = [d for d in dirs if not d.startswith(("_manutencao", "_bruto", "."))]
         for nome in files:
             if nome.startswith((".parcial-", ".teste-")):
                 continue
