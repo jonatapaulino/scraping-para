@@ -133,7 +133,7 @@ async function loadOverview() {
     // Arquivos guardados e espaco
     const g = r.guardado;
     $("guardado-n").textContent = num(g.arquivos);
-    $("guardado-tam").textContent = g.bytes == null ? "" : fmtBytes(g.bytes);
+    $("guardado-tam").textContent = g.bytes == null ? "contando…" : fmtBytes(g.bytes);
     $("espaco-livre").textContent = g.livre_bytes == null ? "–" : fmtBytes(g.livre_bytes);
     const d = r.disco || {};
     $("espaco-aviso").textContent = d.pausada

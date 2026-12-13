@@ -376,10 +376,7 @@ def resumo_painel(s: Session = Depends(get_session)):
         )
     ).scalar_one()
     filas = _cache_curto("filas", 10, broker.queue_depths)
-    try:
-        guardado = _cache_curto("resumo:arquivos", 60, storage.resumo)
-    except OSError:
-        guardado = {"arquivos": None, "bytes": None, "livre_bytes": None}
+    guardado = storage.resumo_imediato()  # nunca espera a contagem do disco
 
     return {
         "versao": config.APP_VERSION,

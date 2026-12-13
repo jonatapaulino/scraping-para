@@ -12,6 +12,8 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Iterator
 
@@ -155,11 +157,44 @@ def resumo() -> dict:
                 n += 1
             except OSError:
                 pass
+    return {"arquivos": n, "bytes": total, "livre_bytes": _livre()}
+
+
+def _livre() -> int | None:
     try:
-        livre = shutil.disk_usage(raiz()).free
+        return shutil.disk_usage(raiz()).free
     except OSError:
-        livre = None
-    return {"arquivos": n, "bytes": total, "livre_bytes": livre}
+        return None
+
+
+# Contar os arquivos percorre o disco inteiro (dezenas de segundos com muito arquivo): o painel nao pode esperar.
+VALIDADE_CONTAGEM = 600  # segundos
+_contagem: dict = {"arquivos": None, "bytes": None, "em": None, "rodando": False}
+_trava = threading.Lock()
+
+
+def _recontar() -> None:
+    try:
+        r = resumo()
+        with _trava:
+            _contagem.update(arquivos=r["arquivos"], bytes=r["bytes"])
+    except Exception:
+        log.exception("Nao consegui contar os arquivos guardados")
+    finally:
+        with _trava:
+            _contagem.update(em=time.monotonic(), rodando=False)
+
+
+def resumo_imediato() -> dict:
+    """Como `resumo()`, mas responde na hora com a ultima contagem (None enquanto a primeira nao termina) e,
+    se ela venceu, refaz em segundo plano — uma por vez. O espaco livre e sempre o de agora."""
+    with _trava:
+        vencida = _contagem["em"] is None or time.monotonic() - _contagem["em"] >= VALIDADE_CONTAGEM
+        if vencida and not _contagem["rodando"]:
+            _contagem["rodando"] = True
+            threading.Thread(target=_recontar, name="contagem-arquivos", daemon=True).start()
+        n, total = _contagem["arquivos"], _contagem["bytes"]
+    return {"arquivos": n, "bytes": total, "livre_bytes": _livre()}
 
 
 def listar(prefixo: str = "") -> Iterator[str]:
