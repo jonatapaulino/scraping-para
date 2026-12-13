@@ -139,7 +139,7 @@ check(d["tipo"] == "arquivo" and d["sugestao"]["modo"] == "pasta", "PDF: e um ar
 serve(b'{"a": ', "application/json", truncou=True)
 check(coleta.detectar("https://x.pa.gov.br/grande")["sugestao"]["modo"] == "json", "JSON grande demais para ler inteiro: sugere o modo JSON mesmo assim")
 
-for ruim in ("ftp://x.pa.gov.br/a", "x.pa.gov.br/a", ""):
+for ruim in ("gopher://x.pa.gov.br/a", "x.pa.gov.br/a", ""):
     try:
         coleta.detectar(ruim)
         check(False, f"endereco invalido deveria ser recusado: {ruim!r}")

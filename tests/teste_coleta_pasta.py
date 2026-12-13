@@ -89,4 +89,110 @@ r = coleta.investigar("https://x.gov.br/painel")
 check("7 aba" in r["explicacao"] and r["cliques"] == 7, f"avisa quantas abas foram clicadas ({r['explicacao']})")
 check(r["pasta"] == {"modo": "pasta", "url": "https://x.gov.br/painel"}, "oferece usar a pagina inteira como pasta")
 
+# ------------------------------------------------------------------ FTP
+import ftplib
+import hashlib
+import io
+
+
+class FtpFalso:
+    ARQ = {"/pub/dados/BASE01.dbc": b"DBC" * 700, "/pub/dados/BASE02.dbc": b"X" * 50, "/pub/dados/leia.txt": b"oi",
+           "/pub/dados/ant/VELHO.zip": b"PK\x03\x04" + b"0" * 20}
+    PASTAS = {
+        "/pub/dados/": ["-rw-r--r--   1 ftp  ftp      2100 Jan 10  2024 BASE01.dbc",
+                        "-rw-r--r--   1 ftp  ftp        50 Jan 10  2024 BASE02.dbc",
+                        "-rw-r--r--   1 ftp  ftp         2 Jan 10  2024 leia.txt",
+                        "drwxr-xr-x   2 ftp  ftp      4096 Jan 10  2024 ant",
+                        "drwxr-xr-x   2 ftp  ftp      4096 Jan 10  2024 .",
+                        "lrwxrwxrwx   1 ftp  ftp         3 Jan 10  2024 atalho -> ant"],
+        "/pub/dados/ant/": ["12-13-24  10:11AM       <DIR>          sub",
+                            "12-13-24  10:11AM               24 VELHO.zip"],
+        "/pub/dados/ant/sub/": ["12-13-24  10:11AM                5 fundo.csv"],
+    }
+    truncar = False
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+    def cwd(self, p):
+        if p.rstrip("/") + "/" not in self.PASTAS:
+            raise ftplib.error_perm("550 nao e pasta")
+
+    def retrlines(self, cmd, cb):
+        for ln in self.PASTAS[cmd.split(" ", 1)[1]]:
+            cb(ln)
+
+    def voidcmd(self, c): return "200"
+
+    def size(self, p):
+        if p not in self.ARQ:
+            raise ftplib.error_perm("550 sem arquivo")
+        return len(self.ARQ[p]) + (7 if self.truncar else 0)
+
+    def retrbinary(self, cmd, cb, blocksize=8192):
+        p = cmd.split(" ", 1)[1]
+        if p not in self.ARQ:
+            raise ftplib.error_perm("550 sem arquivo")
+        dados = self.ARQ[p]
+        for i in range(0, len(dados), 500):
+            cb(dados[i:i + 500])
+
+
+conexoes = []
+coleta._conectar_ftp = lambda host, porta: (conexoes.append((host, porta)), FtpFalso())[1]
+
+
+def fcfg(**kw):
+    return coleta.ColetaConfig(url="ftp://ftp.exemplo.gov.br/pub/dados/", modo="pasta", **kw)
+
+
+check(fcfg().url.startswith("ftp://"), "ftp:// aceito no modo pasta")
+try:
+    coleta.ColetaConfig(url="ftp://ftp.exemplo.gov.br/x/", modo="csv")
+    check(False, "ftp fora do modo pasta deveria ser recusado")
+except ValueError:
+    check(True, "ftp:// fora do modo pasta e recusado")
+f1 = coleta.listar_ftp(fcfg())
+check(sorted(x["nome"] for x in f1) == ["BASE01.dbc", "BASE02.dbc", "leia.txt"], f"FTP, 1 pasta: so os arquivos (sem '.', sem atalho, sem entrar em subpasta) ({[x['nome'] for x in f1]})")
+check(f1[0]["url"] == "ftp://ftp.exemplo.gov.br/pub/dados/BASE01.dbc" and f1[0]["tamanho"] == 2100 and f1[0]["tipo"] == "dbc", f"url, tipo e tamanho ({f1[0]})")
+f2 = coleta.listar_ftp(fcfg(max_paginas=5))
+check(sorted(x["nome"] for x in f2) == ["BASE01.dbc", "BASE02.dbc", "VELHO.zip", "fundo.csv", "leia.txt"], f"com subpastas (listagem estilo Windows tambem) ({[x['nome'] for x in f2]})")
+check([x["tamanho"] for x in f2 if x["nome"] == "fundo.csv"] == [5], "tamanho lido no formato Windows")
+f3 = coleta.listar_ftp(fcfg(max_paginas=5, caminho=r"\.dbc$"))
+check(sorted(x["nome"] for x in f3) == ["BASE01.dbc", "BASE02.dbc"], "filtro por nome no FTP")
+f4 = coleta.listar_ftp(coleta.ColetaConfig(url="ftp://ftp.exemplo.gov.br/pub/dados/BASE01.dbc", modo="pasta"))
+check(len(f4) == 1 and f4[0]["nome"] == "BASE01.dbc" and f4[0]["tamanho"] == 2100, "link direto de arquivo FTP")
+check(coleta.testar(fcfg())["colunas"] == ["nome", "tipo", "url", "tamanho"], "Testar mostra nome, tipo, url e tamanho")
+check(conexoes and conexoes[0] == ("ftp.exemplo.gov.br", 21), f"conecta no host e porta certos ({conexoes[:1]})")
+d = coleta.detectar("ftp://ftp.exemplo.gov.br/pub/dados/")
+check(d["tipo"] == "ftp" and d["sugestao"] == {"modo": "pasta", "url": "ftp://ftp.exemplo.gov.br/pub/dados/"}, "Descobrir reconhece ftp://")
+
+# baixar
+tmp, sha = io.BytesIO(), hashlib.sha256()
+n, ini = coleta.baixar_ftp("ftp://ftp.exemplo.gov.br/pub/dados/BASE01.dbc", tmp, sha)
+check(n == 2100 and tmp.getvalue() == b"DBC" * 700 and ini[:3] == b"DBC" and sha.hexdigest() == hashlib.sha256(b"DBC" * 700).hexdigest(),
+      "download FTP: bytes, tamanho, primeiros bytes e hash conferem")
+try:
+    coleta.baixar_ftp("ftp://ftp.exemplo.gov.br/pub/dados/nao-existe.dbc", io.BytesIO(), hashlib.sha256())
+    check(False, "arquivo inexistente deveria falhar")
+except ftplib.error_perm:
+    check(True, "arquivo inexistente: erro permanente (vira 'link quebrado')")
+FtpFalso.truncar = True
+try:
+    coleta.baixar_ftp("ftp://ftp.exemplo.gov.br/pub/dados/BASE01.dbc", io.BytesIO(), hashlib.sha256())
+    check(False, "arquivo truncado deveria falhar")
+except ConnectionError:
+    check(True, "arquivo menor que o servidor anuncia: erro transitorio (tenta de novo)")
+FtpFalso.truncar = False
+
+# rede interna e barrada
+coleta._conectar_ftp = _orig = coleta.__dict__["_conectar_ftp"]
+import importlib
+importlib.reload(coleta)
+try:
+    coleta.listar_ftp(coleta.ColetaConfig(url="ftp://localhost/pub/", modo="pasta"))
+    check(False, "ftp interno deveria ser bloqueado")
+except ValueError as e:
+    check("bloqueado" in str(e), "ftp para a rede interna e bloqueado")
+
 raise SystemExit(1 if falhas else 0)
