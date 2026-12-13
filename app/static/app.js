@@ -484,7 +484,7 @@ function colConfig() {
     caminho: $("col-caminho").value.trim(),
     max_paginas: parseInt($("col-max").value, 10) || 1,
     pagina_inicial: Number.isNaN(parseInt($("col-ini").value, 10)) ? 1 : parseInt($("col-ini").value, 10),
-    renderizar: modo === "tabela_html" && $("col-render").checked,
+    renderizar: (modo === "tabela_html" || modo === "pasta") && $("col-render").checked,
     cabecalhos: $("col-cab").value.trim(),
     passo: parseInt($("col-passo").value, 10) || 0,
     incluir_geometria: $("col-geom").checked,
@@ -492,11 +492,14 @@ function colConfig() {
 }
 
 function colAjustaModo() {
-  const html = $("col-modo").value === "tabela_html";
-  $("col-render-label").hidden = !html;
+  const modo = $("col-modo").value;
+  const html = modo === "tabela_html", pasta = modo === "pasta";
+  $("col-render-label").hidden = !(html || pasta);
   $("col-caminho").placeholder = html
     ? "tabela (opcional) — seletor CSS, ex.: table.lista · vazio = a maior tabela da página"
-    : "onde estão os dados (opcional) — ex.: dados.itens · vazio = acha sozinho";
+    : pasta
+      ? "filtro do nome (opcional) — ex.: 2025|2026 ou \\.zip$ · vazio = zip, planilhas, csv, json, pdf"
+      : "onde estão os dados (opcional) — ex.: dados.itens · vazio = acha sozinho";
 }
 $("col-modo").addEventListener("change", colAjustaModo);
 colAjustaModo();
@@ -550,7 +553,7 @@ function colAplica(s) {
 }
 
 // modo detetive: abre a pagina num navegador de verdade e lista de onde ela busca os dados
-let colCandidatas = [], colArquivos = [];
+let colCandidatas = [], colArquivos = [], colPasta = null;
 async function colInvestigar(url) {
   $("col-preview").innerHTML = "🕵 Abrindo a página num navegador de verdade para ver de onde ela busca os dados… (pode levar até 2 minutos)";
   const r = await api("/coletas/investigar", {
@@ -566,9 +569,11 @@ async function colInvestigar(url) {
     `<td>${c.registros ?? "muitos"}</td><td>${esc((c.colunas || []).slice(0, 5).join(", "))}</td>` +
     `<td>${c.replicavel ? "✅ sim" : "✗ " + esc(c.motivo || "não")}</td>` +
     `<td>${c.sugestao ? `<button type="button" class="mini" data-cand="${i}">usar esta</button>` : ""}</td></tr>`).join("");
+  colPasta = r.pasta || null;
   const arqs = colArquivos.length
     ? `<div class="hint">Arquivos que a página oferece: ` + colArquivos.slice(0, 12).map((a, i) =>
-        a.sugestao ? `<button type="button" class="mini" data-arq="${i}">${esc(a.nome)}</button>` : esc(a.nome)).join(" · ") + "</div>"
+        a.sugestao ? `<button type="button" class="mini" data-arq="${i}">${esc(a.nome)}</button>` : esc(a.nome)).join(" · ") +
+      (colPasta ? ` <button type="button" class="mini" data-pasta="1" title="Baixa todos os arquivos desta página como eles são">⬇ usar a página inteira como pasta</button>` : "") + "</div>"
     : "";
   $("col-preview").innerHTML = `<div>🕵 ${esc(r.explicacao)}</div>${avisos}` +
     (linhas ? `<div class="prev-wrap"><table><thead><tr><th>tipo</th><th>endereço</th><th>registros</th><th>colunas</th><th>repete sozinha?</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>` : "") + arqs;
@@ -577,7 +582,8 @@ $("col-preview").addEventListener("click", (e) => {
   const c = e.target.closest("[data-cand]");
   if (c) return colAplica(colCandidatas[Number(c.dataset.cand)].sugestao);
   const a = e.target.closest("[data-arq]");
-  if (a) { const s = colArquivos[Number(a.dataset.arq)]; colAplica({ ...s.sugestao, url: s.url }); }
+  if (a) { const s = colArquivos[Number(a.dataset.arq)]; return colAplica({ ...s.sugestao, url: s.url }); }
+  if (e.target.closest("[data-pasta]") && colPasta) colAplica(colPasta);
 });
 
 // "Cole o link e va": o sistema olha o link, preenche o formulario e ja testa
@@ -623,10 +629,10 @@ $("col-testar").addEventListener("click", async () => {
       body: JSON.stringify(colConfig()),
     });
     if (!r.total_na_pagina) {
-      $("col-preview").innerHTML = "⚠ O site respondeu, mas não encontrei nenhum registro. Ajuste o campo “onde estão os dados”.";
+      $("col-preview").innerHTML = "⚠ O site respondeu, mas não encontrei nenhum registro. Ajuste o campo “onde estão os dados” (ou, na pasta, o filtro do nome).";
     } else {
       $("col-preview").innerHTML =
-        `<div>✅ ${r.total_na_pagina} registro(s) na 1ª página, ${r.colunas.length} coluna(s). Prévia:</div>` +
+        `<div>✅ ${$("col-modo").value === "pasta" ? r.total_na_pagina + " arquivo(s) encontrado(s). Prévia:" : r.total_na_pagina + " registro(s) na 1ª página, " + r.colunas.length + " coluna(s). Prévia:"}</div>` +
         `<div class="prev-wrap"><table><thead><tr>${r.colunas.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>` +
         r.linhas.map((l) => `<tr>${r.colunas.map((c) => `<td title="${esc(l[c])}">${esc(l[c])}</td>`).join("")}</tr>`).join("") +
         "</tbody></table></div>";

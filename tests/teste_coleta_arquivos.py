@@ -83,4 +83,81 @@ with SessionLocal() as s:
     check(s.get(ScrapingJob, j2_id).ja_existiam == 5, "conta os 5 que ja existiam (painel: '5 ja existiam')")
     check(s.get(ScrapingJob, job_id).ja_existiam == 0, "a 1a rodada nao tinha nada pre-existente")
 
+
+# --- modo 'pasta': baixa o arquivo como veio (zip), sem exigir PDF; pagina HTML continua sendo recusada ---
+import httpx
+from app.models import DownloadStatus
+
+ZIP = b"PK\x03\x04" + b"z" * 5000
+publicados = {}
+tasks._publica_arquivo = lambda tmp, path, size, ct: publicados.__setitem__(path, (size, ct))
+tasks.config.DOWNLOAD_DELAY_SECONDS = 0
+
+
+def servidor(req):
+    if req.url.path.endswith(".zip"):
+        return httpx.Response(200, content=ZIP, headers={"content-type": "application/zip"})
+    return httpx.Response(200, content=b"<!DOCTYPE html><html>login</html>", headers={"content-type": "text/html"})
+
+
+tasks.http_client.new_client = lambda *a, **k: httpx.Client(transport=httpx.MockTransport(servidor))
+
+
+def nova_fonte(sigla, modo):
+    with SessionLocal() as s:
+        sec = Secretaria(sigla=sigla, url_base="https://dados.pa.gov.br", tipo="coleta",
+                         coleta_json=json.dumps({"url": "https://dados.pa.gov.br/pub/", "modo": modo}))
+        s.add(sec)
+        s.flush()
+        job = ScrapingJob(secretaria_id=sec.id, status="RUNNING", tipo="coleta")
+        s.add(job)
+        s.flush()
+        s.add(JobPending(job_id=job.id, pending=2))
+        docs = []
+        for nome in ("base.zip", "pagina.html"):
+            d = Documento(secretaria_id=sec.id, job_id=job.id, url_origem=f"https://dados.pa.gov.br/pub/{sigla}/{nome}",
+                          status_download=DownloadStatus.PENDING)
+            s.add(d)
+            s.flush()
+            docs.append((d.url_origem, d.id))
+        s.commit()
+        return job.id, docs
+
+
+job_p, docs_p = nova_fonte("PASTA_T", "pasta")
+for u, did in docs_p:
+    tasks.download_document.run({"url": u, "job_id": str(job_p), "documento_id": str(did)})
+with SessionLocal() as s:
+    zip_doc, html_doc = s.get(Documento, docs_p[0][1]), s.get(Documento, docs_p[1][1])
+    check(zip_doc.status_download == DownloadStatus.SUCCESS and zip_doc.tamanho_bytes == len(ZIP), "fonte pasta: o zip e guardado como veio (sem exigir PDF)")
+    check(any(p.endswith(".zip") and v[1] == "application/zip" for p, v in publicados.items()), f"...com extensao .zip e tipo application/zip ({list(publicados.items())[:1]})")
+    check(html_doc.status_download == DownloadStatus.FAILED and (html_doc.erro or "").startswith(tasks.ERRO_NAO_ARQUIVO), f"...e o link que abre uma pagina e recusado ({html_doc.erro})")
+check(tasks.ERRO_NAO_ARQUIVO in tasks.ERROS_PERMANENTES, "pagina no lugar do arquivo e erro permanente (nao adianta repetir)")
+
+# a mesma coisa numa fonte comum (modo arquivos) continua exigindo PDF
+job_a, docs_a = nova_fonte("ARQ_T", "arquivos")
+tasks.download_document.run({"url": docs_a[0][0], "job_id": str(job_a), "documento_id": str(docs_a[0][1])})
+with SessionLocal() as s:
+    d = s.get(Documento, docs_a[0][1])
+    check(d.status_download == DownloadStatus.SUCCESS, f"zip em fonte comum segue aceito como antes ({d.status_download})")
+tasks.download_document.run({"url": docs_a[1][0], "job_id": str(job_a), "documento_id": str(docs_a[1][1])})
+with SessionLocal() as s:
+    d = s.get(Documento, docs_a[1][1])
+    check(d.status_download == DownloadStatus.FAILED and (d.erro or "").startswith(tasks.ERRO_NAO_PDF), "pagina em fonte comum segue recusada como 'Nao e PDF'")
+
+# a task do modo pasta usa a lista de arquivos da pagina (sem passar pelo filtro de Drive/portal)
+enfileirados.clear()
+coleta.buscar_linhas = lambda cfg, pausa=0: iter([{"nome": "a.zip", "tipo": "zip", "url": "https://dados.pa.gov.br/pub/a.zip"},
+                                                   {"nome": "b.xlsx", "tipo": "xlsx", "url": "https://dados.pa.gov.br/pub/b.xlsx"}])
+tasks.download_document.apply_async = lambda args: enfileirados.append(args[0]["url"])
+with SessionLocal() as s:
+    jp = ScrapingJob(secretaria_id=sec_id, status="RUNNING", tipo="coleta")
+    s.add(jp)
+    s.flush()
+    s.add(JobPending(job_id=jp.id, pending=1))
+    s.commit()
+    jp_id = jp.id
+tasks._coleta_de_arquivos(jp_id, sec_id, "LISTA_T", coleta.ColetaConfig(url="https://dados.pa.gov.br/pub/", modo="pasta"))
+check(sorted(enfileirados) == ["https://dados.pa.gov.br/pub/a.zip", "https://dados.pa.gov.br/pub/b.xlsx"], f"task 'pasta': enfileira cada arquivo da pagina ({enfileirados})")
+
 raise SystemExit(1 if falhas else 0)

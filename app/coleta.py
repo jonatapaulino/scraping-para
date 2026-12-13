@@ -31,7 +31,7 @@ import socket
 import time
 from functools import lru_cache
 from typing import Iterator, Literal
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -41,9 +41,10 @@ from app import config, http_client
 
 class ColetaConfig(BaseModel):
     url: str = Field(max_length=2000)
-    modo: Literal["json", "csv", "tabela_html", "arquivos"] = "json"
+    modo: Literal["json", "csv", "tabela_html", "arquivos", "pasta"] = "json"
     # json: caminho ate a lista ("dados.itens"; vazio = autodetecta)
     # tabela_html: seletor CSS da tabela (vazio = a tabela com mais linhas)
+    # pasta: filtro (regex) do nome dos arquivos a baixar (vazio = zip, planilhas, csv, json, pdf...)
     caminho: str = Field(default="", max_length=255)
     max_paginas: int = Field(default=1, ge=1, le=5000)
     pagina_inicial: int = Field(default=1, ge=0, le=1_000_000)
@@ -290,7 +291,66 @@ def urls_de_arquivos(linhas, url_base: str) -> list[str]:
     return list(vistas.values())
 
 
+MAX_ARQUIVOS_PASTA = 3000
+
+
+def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
+    """Modo 'pasta': acha os arquivos que uma pagina (ou listagem de pasta) oferece para baixar.
+    `caminho` filtra pelo nome (regex); `max_paginas` = quantas paginas/subpastas visitar (1 = so esta).
+    So segue subpastas abaixo da pasta inicial. Devolve [{nome, tipo, url}]."""
+    inicio = cfg.url.split("#")[0]
+    if _EXT_ARQUIVO.search(inicio.split("?")[0] + "?"):  # o proprio link ja e um arquivo
+        nome = unquote(urlparse(inicio).path.rsplit("/", 1)[-1])
+        return [{"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower(), "url": inicio}]
+    filtro = re.compile(cfg.caminho, re.I) if cfg.caminho else None
+    sem_query = inicio.split("?")[0]
+    pasta_base = sem_query if sem_query.endswith("/") else sem_query.rsplit("/", 1)[0] + "/"
+    fila, vistas, achados = [inicio], {inicio}, {}
+    visitadas = 0
+    while fila and visitadas < cfg.max_paginas and len(achados) < MAX_ARQUIVOS_PASTA:
+        pagina = fila.pop(0)
+        visitadas += 1
+        checa_destino(pagina)
+        if cfg.renderizar:
+            html, base = http_client.render(pagina), pagina
+        else:
+            with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+                c.headers.update(_cabecalhos(cfg))
+                resp = c.get(pagina)
+                resp.raise_for_status()
+                html, base = resp.text, str(resp.url)
+        for a in BeautifulSoup(html, "html.parser").find_all("a", href=True):
+            href = a["href"].strip()
+            if not href or href.startswith(("#", "?", "javascript:", "mailto:", "tel:")):
+                continue
+            u = urljoin(base, href).split("#")[0]
+            if not re.match(r"^https?://[^\s/]+", u):
+                continue
+            caminho = urlparse(u).path
+            if caminho.endswith("/"):  # subpasta: so desce, nunca sobe
+                if u.startswith(pasta_base) and u not in vistas:
+                    vistas.add(u)
+                    fila.append(u)
+                continue
+            nome = unquote(caminho.rsplit("/", 1)[-1])
+            if not nome or u in achados:
+                continue
+            if filtro is not None:
+                if not filtro.search(nome):
+                    continue
+            elif not _EXT_ARQUIVO.search(u):
+                continue
+            try:
+                checa_destino(u)
+            except ValueError:
+                continue  # link para endereco interno: ignora
+            achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "", "url": u}
+    return list(achados.values())
+
+
 def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
+    if cfg.modo == "pasta":
+        return listar_arquivos(cfg)
     checa_destino(url)
     if cfg.modo == "tabela_html" and cfg.renderizar:
         return linhas_tabela(http_client.render(url), cfg.caminho, url)
@@ -474,19 +534,27 @@ def detectar(url: str, camada: str = "") -> dict:
         if tabelas:
             return {"tipo": "tabela_html", "sugestao": {"modo": "tabela_html", "url": url}, "camadas": None,
                     "explicacao": f"A página tem {len(tabelas)} tabela(s); vou ler a maior."}
+        n_arq = len({a["href"] for a in soup.find_all("a", href=True) if _EXT_ARQUIVO.search(a["href"])})
+        if n_arq:
+            return {"tipo": "pasta", "sugestao": {"modo": "pasta", "url": url}, "camadas": None,
+                    "explicacao": f"A página oferece {n_arq} arquivo(s) para baixar (zip, planilha, CSV, PDF…). "
+                                  "Vou baixar todos como estão; use o filtro para escolher só alguns."}
         if len(soup.find_all("script")) >= 3:
             return {"tipo": "javascript", "sugestao": None, "camadas": None, "investigar": True,
                     "explicacao": "A página não traz tabela pronta: é montada por JavaScript. Vou abri-la num navegador de verdade para ver de onde ela busca os dados."}
         return {"tipo": "html", "sugestao": None, "camadas": None, "investigar": True,
                 "explicacao": "Página sem tabela nem dados prontos. Vou abri-la num navegador de verdade para ver se ela busca dados por trás."}
+    if _EXT_ARQUIVO.search(url.split("#")[0].split("?")[0] + "?"):
+        return {"tipo": "arquivo", "sugestao": {"modo": "pasta", "url": url}, "camadas": None,
+                "explicacao": "É um arquivo para baixar (zip, planilha, PDF…). Vou guardá-lo como está, sem converter."}
     return {"tipo": tipo or "desconhecido", "sugestao": None, "camadas": None,
-            "explicacao": f"Não reconheci o conteúdo ({tipo or 'tipo desconhecido'}). Para arquivos (zip, planilha, PDF) use o modo de arquivos de uma pasta."}
+            "explicacao": f"Não reconheci o conteúdo ({tipo or 'tipo desconhecido'})."}
 
 
 # ---------- detetive: abre a pagina num Chrome de verdade e anota de onde vem o dado ----------
 
 INVESTIGA_SEGUNDOS = 150
-MAX_CANDIDATAS = 6
+MAX_CANDIDATAS = 16
 _RUIDO = re.compile(
     r"(google-analytics|googletagmanager|gtag/|doubleclick|facebook\.|hotjar|sentry|clarity\.ms|newrelic|"
     r"/analytics|/collect\b|manifest\.json|i18n|/locale|translation|favicon|\.map(\?|$)|/sw\.js|"
@@ -503,6 +571,8 @@ module.exports = async ({ page, context }) => {
     /^(0|10|127)\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
     /^169\.254\./.test(h) || /\.(local|internal|localhost)$/.test(h);
   const vistos = [];
+  let bytesCorpo = 0;
+  page.on('dialog', (d) => d.dismiss().catch(() => {}));
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     try {
@@ -513,7 +583,7 @@ module.exports = async ({ page, context }) => {
   });
   page.on('response', async (resp) => {
     try {
-      if (vistos.length >= 300) return;
+      if (vistos.length >= 400) return;
       const req = resp.request();
       const tipo = req.resourceType();
       if (!['xhr', 'fetch', 'document', 'other'].includes(tipo)) return;
@@ -522,7 +592,10 @@ module.exports = async ({ page, context }) => {
       if (item.status < 400 && /json|csv|text\/plain|geo|xml/.test(ct)) {
         const buf = await resp.buffer();
         item.tamanho = buf.length;
-        item.corpo = buf.slice(0, 200000).toString('utf8');
+        if (bytesCorpo < 12000000) {
+          item.corpo = buf.slice(0, 200000).toString('utf8');
+          bytesCorpo += item.corpo.length;
+        }
       }
       vistos.push(item);
     } catch (e) {}
@@ -530,6 +603,43 @@ module.exports = async ({ page, context }) => {
   await page.setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36');
   await page.goto(context.url, { waitUntil: 'networkidle2', timeout: 60000 }).catch(() => {});
   await new Promise((r) => setTimeout(r, 4000));
+  // clica nas abas e botoes (um por vez, sem sair da pagina) e anota o que cada um carrega
+  const inicial = page.url().split('#')[0];
+  const t0 = Date.now();
+  let cliques = 0;
+  for (let i = 0; i < 25 && Date.now() - t0 < 50000; i++) {
+    let clicou = false;
+    try {
+      clicou = await page.evaluate(() => {
+        const RUIM = /sair|logout|login|entrar|excluir|apagar|delete|remov|enviar|salvar|imprimir|print|baixar|download|cookie|aceit|fechar|close|cancel|limpar|reset/i;
+        const grupos = [
+          '[role=tab], .nav-tabs a, .nav-pills a, .nav-link, .tabs a, .tabs li, li[data-tab], [data-bs-toggle=tab], [data-toggle=tab], [data-bs-toggle=pill], .mat-tab-label, .tab',
+          'button, [role=button]',
+        ];
+        for (const sel of grupos) {
+          for (const e of document.querySelectorAll(sel)) {
+            if (e.dataset.det || e.offsetParent === null) continue;
+            if (e.getAttribute('aria-selected') === 'true' || e.classList.contains('active')) continue;
+            const txt = (e.innerText || e.getAttribute('aria-label') || e.title || '').trim();
+            if (txt.length > 40 || RUIM.test(txt)) continue;
+            if (e.tagName === 'A') {
+              const h = e.getAttribute('href');
+              if (h && !h.startsWith('#') && !h.startsWith('javascript:')) continue;
+            }
+            if (e.closest('form') || e.type === 'submit') continue;
+            e.dataset.det = '1';
+            e.click();
+            return true;
+          }
+        }
+        return false;
+      });
+    } catch (e) { break; }
+    if (!clicou) break;
+    cliques++;
+    await new Promise((r) => setTimeout(r, 2500));
+    if (page.url().split('#')[0] !== inicial) break;
+  }
   const sinais = await page.evaluate(() => ({
     titulo: document.title,
     senha: !!document.querySelector('input[type=password]'),
@@ -537,6 +647,7 @@ module.exports = async ({ page, context }) => {
     tabelas: document.querySelectorAll('table').length,
     links: [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /\.(zip|csv|xlsx?|json|geojson|gpkg|shp|kml|kmz|ods|pdf)(\?|$)/i.test(h)).slice(0, 80),
   })).catch(() => ({}));
+  if (sinais) sinais.cliques = cliques;
   return { data: { vistos, sinais, urlFinal: page.url() }, type: 'application/json' };
 };
 """
@@ -694,7 +805,7 @@ def investigar(url: str) -> dict:
         if link not in {a["url"] for a in arquivos} and _EXT_ARQUIVO.search(link):
             nome = urlparse(link).path.rsplit("/", 1)[-1] or link
             ext = _EXT_ARQUIVO.search(link).group(1).lower()
-            sug = {"modo": "csv", "url": link} if ext == "csv" else {"modo": "json", "url": link} if ext in ("json", "geojson") else None
+            sug = {"modo": "csv", "url": link} if ext == "csv" else {"modo": "json", "url": link} if ext in ("json", "geojson") else {"modo": "pasta", "url": link}
             arquivos.append({"url": link, "nome": nome, "sugestao": sug})
 
     boas = [c for c in candidatas if c["replicavel"]]
@@ -706,8 +817,12 @@ def investigar(url: str) -> dict:
         expl = f"Não achei API, mas a página tem {sinais['tabelas']} tabela(s) na tela: use o modo 'Página com tabela' marcando 'página com JavaScript'."
     else:
         expl = "Não achei nenhuma fonte de dados que a coleta consiga repetir sozinha."
+    if sinais.get("cliques"):
+        expl += f" (Cliquei em {sinais['cliques']} aba(s)/botão(ões) para ver o que cada um carrega.)"
     if arquivos:
         expl += f" A página também oferece {len(arquivos)} arquivo(s) para baixar."
     return {"tipo": "investigacao", "explicacao": expl, "sugestao": None, "camadas": None,
+            "pasta": {"modo": "pasta", "url": final} if arquivos else None,
+            "cliques": sinais.get("cliques") or 0,
             "candidatas": candidatas, "bloqueios": bloqueios, "arquivos": arquivos[:30],
             "titulo": sinais.get("titulo") or ""}
