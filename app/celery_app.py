@@ -54,6 +54,9 @@ celery.conf.update(
         "app.tasks.avancar_fila": {"queue": config.Q_CONTROL},
         "app.tasks.avisar_novos": {"queue": config.Q_CONTROL},
         "app.tasks.vigiar_disco": {"queue": config.Q_CONTROL},
+        "app.tasks.vigiar_coletas": {"queue": config.Q_CONTROL},
+        "app.tasks.testar_fontes": {"queue": config.Q_CONTROL},
+        "app.tasks.testar_fonte": {"queue": config.Q_DISCOVERY},
         "app.tasks.dispatch_dados_painel": {"queue": config.Q_CONTROL},
     },
     # sem backend de resultados: sem isso o Beat agenda 'celery.backend_cleanup'
@@ -123,6 +126,18 @@ def _beat_schedule() -> dict:
         "task": "app.tasks.vigiar_disco",
         "schedule": crontab(minute="*/5"),
         "options": {"expires": 280},
+    }
+    # vigia: falhas novas, fila parada e o aviso por e-mail
+    schedule["vigiar-coletas"] = {
+        "task": "app.tasks.vigiar_coletas",
+        "schedule": crontab(minute="*/10"),
+        "options": {"expires": 540},
+    }
+    # teste semanal de cada fonte (domingo 05:00 de Belem = 08:00 UTC; depois das atualizacoes das 03:00)
+    schedule["testar-fontes"] = {
+        "task": "app.tasks.testar_fontes",
+        "schedule": crontab(minute=0, hour=8, day_of_week=0),
+        "options": {"expires": 3600},
     }
     # atualizacao automatica dos dados abertos escolhida no painel
     schedule["dados-do-painel"] = {

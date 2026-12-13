@@ -378,3 +378,7 @@ td input[type="checkbox"], td input[type="time"] { vertical-align: middle; }
 #sec-form { flex-wrap: wrap; align-items: center; }
 #sec-form input { min-width: 0; }
 #sec-url { flex: 1 1 240px; }
+
+/* pastilha de aviso no menu (numero de fontes com problema) */
+.pastilha { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.saude-lista .prog-item { margin-bottom: 8px; }

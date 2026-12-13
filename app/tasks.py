@@ -18,6 +18,7 @@ import httpx
 import pika
 from bs4 import BeautifulSoup
 from celery import Task
+from celery.exceptions import SoftTimeLimitExceeded
 from celery.signals import worker_process_init, worker_ready
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -26,7 +27,7 @@ from urllib3.exceptions import HTTPError as Urllib3HTTPError
 
 from sqlalchemy.orm import aliased
 
-from app import auto_dados, broker, coleta, config, drive, guarda_disco, http_client, notificacoes, spa_js, storage, transparencia
+from app import auto_dados, broker, coleta, config, drive, guarda_disco, http_client, notificacoes, spa_js, storage, transparencia, vigia
 from app.celery_app import celery
 from app.database import SessionLocal, engine, init_db
 from app.models import (
@@ -1422,14 +1423,57 @@ def vigiar_disco():
     r = guarda_disco.avalia()
     if not r["mudou"]:
         return "pausada" if r["pausado"] else "ok"
+    assunto, texto = guarda_disco.texto_do_aviso(r["livre"], r["pausado"])
+    try:
+        with SessionLocal() as s:
+            vigia.registrar(s, "disco", assunto, texto, chave="disco", avisada=True)  # o e-mail sai logo abaixo
+    except Exception:
+        log.exception("Nao consegui registrar a ocorrencia de disco")
     cfg = notificacoes.carregar()
     if cfg["destinatarios"] and cfg["smtp_host"]:
-        assunto, texto = guarda_disco.texto_do_aviso(r["livre"], r["pausado"])
         try:
             notificacoes.enviar(cfg, f"[Coletor] {assunto}", texto)
         except Exception:
             log.exception("Aviso de disco por e-mail falhou")
     return "pausou" if r["pausado"] else "retomou"
+
+
+@celery.task
+def vigiar_coletas():
+    """Beat (10 min): falhas novas, fila parada e o aviso por e-mail das ocorrencias."""
+    with SessionLocal() as s:
+        falhas = vigia.conferir_falhas(s)
+        paradas = vigia.conferir_fila_parada(s)
+        aviso = vigia.enviar_pendentes(s)
+    return f"falhas: {falhas}; fila: {len(paradas)} parada(s); e-mail: {aviso}"
+
+
+@celery.task
+def testar_fontes():
+    """Beat (semanal) ou botao do painel: poe um teste por fonte na fila, espacados (cada um pode
+    chamar o site da fonte). Quem acha problema grava a ocorrencia; o e-mail sai junto, numa vez so."""
+    with SessionLocal() as s:
+        chaves = vigia.chaves_para_testar(s)
+    vigia._inicio_do_teste(grava=True)
+    for i, (chave, nome) in enumerate(chaves):
+        testar_fonte.apply_async(args=[chave, nome], countdown=i * 4, queue=config.Q_DISCOVERY)
+    log.info("Teste das fontes: %d na fila", len(chaves))
+    return len(chaves)
+
+
+@celery.task(soft_time_limit=900, time_limit=960)
+def testar_fonte(chave: str, nome: str):
+    """Testa UMA fonte e guarda o resultado."""
+    try:
+        ok, detalhe = vigia.testar_chave(chave)
+    except SoftTimeLimitExceeded:
+        ok, detalhe = False, "o teste demorou mais de 15 minutos (o site está muito lento)"
+    except Exception as exc:
+        log.exception("Teste da fonte %s quebrou", chave)
+        ok, detalhe = False, f"o teste falhou: {(str(exc) or type(exc).__name__)[:160]}"
+    with SessionLocal() as s:
+        vigia.guardar_teste(s, chave, nome, ok, detalhe)
+    return "ok" if ok else "problema"
 
 
 @celery.task
