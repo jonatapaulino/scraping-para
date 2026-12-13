@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -483,6 +483,21 @@ def testar_coleta(cfg: coleta.ColetaConfig):
         return coleta.testar(cfg)
     except Exception as exc:
         log.info("Teste de coleta falhou: %s", exc)
+        raise HTTPException(400, _erro_legivel(exc))
+
+
+class DetectarIn(BaseModel):
+    url: str = Field(max_length=2000)
+    camada: str = Field(default="", max_length=200)  # API geografica (WFS): a camada escolhida
+
+
+@router.post("/coletas/detectar")
+def detectar_coleta(req: DetectarIn):
+    """"Cole o link e va": diz o que o link e (API geografica, JSON, GeoJSON, CSV, tabela) e sugere a configuracao."""
+    try:
+        return coleta.detectar(req.url, req.camada)
+    except Exception as exc:
+        log.info("Deteccao de coleta falhou: %s", exc)
         raise HTTPException(400, _erro_legivel(exc))
 
 

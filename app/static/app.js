@@ -486,6 +486,8 @@ function colConfig() {
     pagina_inicial: Number.isNaN(parseInt($("col-ini").value, 10)) ? 1 : parseInt($("col-ini").value, 10),
     renderizar: modo === "tabela_html" && $("col-render").checked,
     cabecalhos: $("col-cab").value.trim(),
+    passo: parseInt($("col-passo").value, 10) || 0,
+    incluir_geometria: $("col-geom").checked,
   };
 }
 
@@ -506,6 +508,7 @@ function colLimpa() {
   $("col-cancelar-edicao").hidden = true;
   $("col-estado").textContent = "";
   $("col-preview").innerHTML = "";
+  $("col-camada-box").hidden = true;
   colAjustaModo();
 }
 $("col-cancelar-edicao").addEventListener("click", colLimpa);
@@ -524,12 +527,54 @@ function editarColeta(id) {
   $("col-ini").value = c.pagina_inicial;
   $("col-render").checked = !!c.renderizar;
   $("col-cab").value = c.cabecalhos || "";
+  $("col-passo").value = c.passo || 0;
+  $("col-geom").checked = !!c.incluir_geometria;
   $("col-cancelar-edicao").hidden = false;
   $("col-estado").textContent = `editando ${s.sigla}`;
   colAjustaModo();
   irPara("coletar");
   $("col-form").scrollIntoView({ behavior: "smooth", block: "center" });
 }
+
+// "Cole o link e va": o sistema olha o link, preenche o formulario e ja testa
+async function colDescobrir(camada) {
+  const url = $("col-url").value.trim();
+  if (!url) return toast("Cole o link primeiro", true);
+  $("col-descobrir").disabled = true;
+  $("col-preview").innerHTML = "olhando o link…";
+  try {
+    const r = await api("/coletas/detectar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, camada: camada || "" }),
+    });
+    $("col-preview").innerHTML = `<div>🪄 ${esc(r.explicacao)}</div>`;
+    if (r.camadas) {
+      $("col-camada").innerHTML = '<option value="">— escolha a camada —</option>' +
+        r.camadas.map((c) => `<option value="${esc(c.nome)}">${esc(c.titulo === c.nome ? c.nome : `${c.nome} — ${c.titulo}`)}</option>`).join("");
+      $("col-camada-box").hidden = false;
+      return;
+    }
+    if (!r.sugestao) { $("col-camada-box").hidden = true; return; }
+    const s = r.sugestao;
+    $("col-modo").value = s.modo;
+    $("col-url").value = s.url;
+    $("col-caminho").value = s.caminho || "";
+    $("col-max").value = s.max_paginas || 1;
+    $("col-ini").value = s.pagina_inicial ?? 1;
+    $("col-passo").value = s.passo || 0;
+    $("col-render").checked = !!s.renderizar;
+    colAjustaModo();
+    $("col-testar").click();  // ja mostra as colunas e as primeiras linhas
+  } catch (err) {
+    $("col-preview").textContent = "";
+    toast(err.message, true);
+  } finally {
+    $("col-descobrir").disabled = false;
+  }
+}
+$("col-descobrir").addEventListener("click", () => colDescobrir(""));
+$("col-camada").addEventListener("change", (e) => { if (e.target.value) colDescobrir(e.target.value); });
 
 $("col-testar").addEventListener("click", async () => {
   if (!$("col-url").value.trim()) return toast("Informe a URL", true);

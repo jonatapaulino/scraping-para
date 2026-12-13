@@ -1,8 +1,10 @@
 """Coleta generica de dados de qualquer site, configurada pelo painel (sem codigo).
 
-Tres modos:
+Modos:
 - ``json``: a URL devolve JSON (API) — a lista de registros e achada sozinha
-  ou apontada por ``caminho`` (ex.: ``dados.itens``).
+  ou apontada por ``caminho`` (ex.: ``dados.itens``). GeoJSON (``FeatureCollection``) tambem:
+  cada feicao vira uma linha com as suas propriedades; a geometria so entra se pedida.
+- ``csv``: a URL devolve um CSV (separador e codificacao sao detectados).
 - ``tabela_html``: a pagina tem uma <table> — vira linhas/colunas (a tabela
   com mais linhas, ou a escolhida por ``caminho`` = seletor CSS).
 
@@ -13,26 +15,33 @@ Tres modos:
 
 Paginacao: ponha ``{page}`` na URL (ex.: ``https://x/api?pagina={page}``);
 a coleta anda pagina a pagina ate vir vazia/repetida ou chegar em ``max_paginas``.
+Para APIs que paginam por posicao (WFS: ``startIndex``), ponha ``{offset}`` e o ``passo`` (registros por
+pagina): ``{offset}`` vira 0, passo, 2*passo...
+
+``detectar(url)`` olha um link e sugere a configuracao (modo, caminho, paginacao): e o "cole o link e va".
 """
+import csv
 import hashlib
+import io
 import ipaddress
 import json
+import math
 import re
 import socket
 import time
 from functools import lru_cache
 from typing import Iterator, Literal
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import http_client
 
 
 class ColetaConfig(BaseModel):
     url: str = Field(max_length=2000)
-    modo: Literal["json", "tabela_html", "arquivos"] = "json"
+    modo: Literal["json", "csv", "tabela_html", "arquivos"] = "json"
     # json: caminho ate a lista ("dados.itens"; vazio = autodetecta)
     # tabela_html: seletor CSS da tabela (vazio = a tabela com mais linhas)
     caminho: str = Field(default="", max_length=255)
@@ -40,6 +49,8 @@ class ColetaConfig(BaseModel):
     pagina_inicial: int = Field(default=1, ge=0, le=1_000_000)
     renderizar: bool = False  # tabela_html: carrega via Chrome headless (paginas com JS)
     cabecalhos: str = Field(default="", max_length=2000)  # "Nome: valor" por linha
+    passo: int = Field(default=0, ge=0, le=100_000)  # registros por pagina, para {offset} na URL
+    incluir_geometria: bool = False  # GeoJSON: guarda o desenho (coluna "geometria"); padrao: so as propriedades
 
     @field_validator("url")
     @classmethod
@@ -53,6 +64,12 @@ class ColetaConfig(BaseModel):
     @classmethod
     def _trim(cls, v: str) -> str:
         return v.strip()
+
+    @model_validator(mode="after")
+    def _offset_precisa_de_passo(self):
+        if "{offset}" in self.url and self.passo < 1:
+            raise ValueError("Com {offset} na URL, informe o 'passo' (quantos registros vem por página)")
+        return self
 
 
 def _cabecalhos(cfg: ColetaConfig) -> dict:
@@ -80,11 +97,44 @@ def _achata(obj: dict, prefixo: str = "") -> dict:
     return out
 
 
-def _registros(lista: list) -> list[dict]:
-    return [_achata(x) if isinstance(x, dict) else {"valor": x} for x in lista]
+def _eh_feicao(x) -> bool:
+    return isinstance(x, dict) and x.get("type") == "Feature" and isinstance(x.get("properties"), dict)
 
 
-def linhas_json(data, caminho: str = "") -> list[dict]:
+def _registros(lista: list, incluir_geometria: bool = False) -> list[dict]:
+    out = []
+    for x in lista:
+        if _eh_feicao(x):  # GeoJSON: as propriedades viram colunas; o desenho so se pedido (pesa muito)
+            r = _achata(x["properties"])
+            if x.get("id") not in (None, ""):
+                r.setdefault("feicao_id", x["id"])
+            if incluir_geometria and x.get("geometry"):
+                r["geometria"] = json.dumps(x["geometry"], ensure_ascii=False, separators=(",", ":"))
+            out.append(r)
+        else:
+            out.append(_achata(x) if isinstance(x, dict) else {"valor": x})
+    return out
+
+
+csv.field_size_limit(50_000_000)  # uma coluna de geometria pode passar do limite padrao (128 mil)
+
+
+def linhas_csv(dados: bytes) -> list[dict]:
+    """CSV -> linhas. Detecta a codificacao (UTF-8 com/sem BOM, senao Latin-1) e o separador (, ; tab |)."""
+    try:
+        texto = dados.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = dados.decode("latin-1")
+    if not texto.strip():
+        return []
+    primeira = texto.splitlines()[0]
+    separador = max(",;\t|", key=primeira.count)
+    linhas = list(csv.reader(io.StringIO(texto), delimiter=separador))
+    cabecalho = _unicos([c.strip() for c in linhas[0]])
+    return [dict(zip(cabecalho, r)) for r in linhas[1:] if any(c.strip() for c in r)]
+
+
+def linhas_json(data, caminho: str = "", incluir_geometria: bool = False) -> list[dict]:
     if caminho:
         atual = data
         for parte in caminho.split("."):
@@ -96,19 +146,19 @@ def linhas_json(data, caminho: str = "") -> list[dict]:
                 raise ValueError(f"Caminho '{caminho}' nao existe na resposta (parou em '{parte}')")
         data = atual
     if isinstance(data, list):
-        return _registros(data)
+        return _registros(data, incluir_geometria)
     if isinstance(data, dict):
         if caminho:
-            return _registros([data])
+            return _registros([data], incluir_geometria)
         # autodetecta: primeira lista de objetos (busca em largura)
         fila = [data]
         while fila:
             d = fila.pop(0)
             for v in d.values():
                 if isinstance(v, list) and v and all(isinstance(i, dict) for i in v):
-                    return _registros(v)
+                    return _registros(v, incluir_geometria)
             fila.extend(v for v in d.values() if isinstance(v, dict))
-        return _registros([data])  # resposta unica: 1 registro
+        return _registros([data], incluir_geometria)  # resposta unica: 1 registro
     raise ValueError("A resposta JSON nao e uma lista nem um objeto")
 
 
@@ -239,17 +289,19 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
         c.headers.update(_cabecalhos(cfg))
         resp = c.get(url)
         resp.raise_for_status()
+        if cfg.modo == "csv":
+            return linhas_csv(resp.content)
         if cfg.modo in ("json", "arquivos"):
-            return linhas_json(resp.json(), cfg.caminho)
+            return linhas_json(resp.json(), cfg.caminho, cfg.incluir_geometria)
         return linhas_tabela(resp.text, cfg.caminho, str(resp.url))
 
 
 def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: float = 0) -> Iterator[dict]:
-    paginado = "{page}" in cfg.url
+    paginado = "{page}" in cfg.url or "{offset}" in cfg.url
     n = min(cfg.max_paginas, max_paginas or cfg.max_paginas) if paginado else 1
     anterior = None
     for i in range(n):
-        linhas = _pagina(cfg, cfg.url.replace("{page}", str(cfg.pagina_inicial + i)))
+        linhas = _pagina(cfg, cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo)))
         if not linhas:
             break
         assinatura = hashlib.sha1(
@@ -272,3 +324,147 @@ def testar(cfg: ColetaConfig, amostra: int = 15) -> dict:
             if k not in colunas:
                 colunas.append(k)
     return {"colunas": colunas, "linhas": linhas[:amostra], "total_na_pagina": len(linhas)}
+
+
+# ---------- descobrir: "cole o link e va" ----------
+
+LIMITE_DETECCAO = 4_000_000   # bytes lidos do link para descobrir o que ele e
+PASSO_WFS = 1000              # registros por pagina quando o sistema monta uma coleta WFS
+_GEOMETRIA = ("gml:",)        # tipos de coluna que sao desenho (nao entram na tabela)
+
+
+def _baixa_amostra(url: str, cabecalhos: dict | None = None) -> tuple[bytes, str, bool]:
+    """(bytes, content-type, truncou). Le no maximo LIMITE_DETECCAO bytes."""
+    checa_destino(url)
+    with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+        c.headers.update(cabecalhos or {})
+        with c.stream("GET", url) as resp:
+            resp.raise_for_status()
+            tipo = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+            partes, total, truncou = [], 0, False
+            for pedaco in resp.iter_bytes():
+                partes.append(pedaco)
+                total += len(pedaco)
+                if total >= LIMITE_DETECCAO:
+                    truncou = True
+                    break
+    return b"".join(partes), tipo, truncou
+
+
+def _json_de(url: str) -> dict:
+    dados, _tipo, truncou = _baixa_amostra(url)
+    if truncou:
+        raise ValueError("a resposta é grande demais para conferir de uma vez")
+    return json.loads(dados)
+
+
+def _camadas_wfs(xml: bytes) -> list[dict]:
+    """[{'nome','titulo'}] das camadas de um GetCapabilities WFS."""
+    from xml.etree import ElementTree as ET
+
+    raiz = ET.fromstring(xml)
+    out = []
+    for ft in raiz.iter():
+        if ft.tag.rsplit("}", 1)[-1] != "FeatureType":
+            continue
+        nome = titulo = ""
+        for filho in ft:
+            marca = filho.tag.rsplit("}", 1)[-1]
+            if marca == "Name":
+                nome = (filho.text or "").strip()
+            elif marca == "Title":
+                titulo = (filho.text or "").strip()
+        if nome:
+            out.append({"nome": nome, "titulo": titulo or nome})
+    return out
+
+
+def _config_wfs(url: str, camada: str) -> dict:
+    """Monta a coleta de UMA camada WFS: so as colunas de dados (sem o desenho), paginada por startIndex."""
+    base = url.split("?", 1)[0]
+    extras = ""
+    if "?" in url:  # filtros que a pessoa ja pos no link (cql_filter, etc.) continuam valendo
+        for par in url.split("?", 1)[1].split("&"):
+            if par.split("=", 1)[0].lower() in ("cql_filter", "filter", "bbox"):
+                extras += "&" + par
+    desc = _json_de(f"{base}?service=WFS&version=2.0.0&request=DescribeFeatureType"
+                    f"&typeNames={quote(camada, safe=':')}&outputFormat=application/json")
+    props = desc["featureTypes"][0]["properties"]
+    dados = [p["name"] for p in props if not str(p.get("type", "")).startswith(_GEOMETRIA)]
+    if not dados:
+        raise ValueError("a camada não tem colunas de dados, só desenho")
+    ordem = next((n for n in dados if n.lower() in ("uuid", "gid", "fid", "id", "objectid")), dados[0])
+    comum = (f"{base}?service=WFS&version=2.0.0&request=GetFeature&typeNames={quote(camada, safe=':')}"
+             f"&outputFormat=application/json&propertyName={','.join(dados)}{extras}")
+    amostra = _json_de(f"{comum}&count=1")
+    total = amostra.get("numberMatched") if isinstance(amostra.get("numberMatched"), int) else amostra.get("totalFeatures")
+    paginas = min(5000, math.ceil(total / PASSO_WFS)) if isinstance(total, int) and total > 0 else 5000
+    return {"modo": "json", "url": f"{comum}&sortBy={ordem}&count={PASSO_WFS}&startIndex={{offset}}", "caminho": "features",
+            "max_paginas": max(1, paginas), "passo": PASSO_WFS, "pagina_inicial": 1,
+            "_total": total, "_colunas": dados}
+
+
+def detectar(url: str, camada: str = "") -> dict:
+    """Olha um link e diz o que ele e, com a configuracao sugerida (a pessoa so confere e salva).
+
+    Devolve {"tipo", "explicacao", "sugestao": {...campos de ColetaConfig...} | None, "camadas": [...] | None}.
+    Reconhece: API geografica WFS (lista as camadas; com ``camada`` monta a coleta), JSON/GeoJSON, CSV e pagina
+    com tabela. O que nao cabe aqui (login, CAPTCHA, painel que so carrega por JavaScript) diz que nao reconheceu."""
+    url = url.strip()
+    if not re.match(r"^https?://[^\s/]+", url):
+        raise ValueError("Endereço inválido — use http(s)://…")
+    wfs = bool(re.search(r"service=wfs", url, re.I)) or bool(re.search(r"/(ows|wfs)(\?|$)", url, re.I))
+    if wfs and camada:
+        cfg = _config_wfs(url, camada)
+        total = cfg.pop("_total", None)
+        colunas = cfg.pop("_colunas")
+        return {"tipo": "wfs", "sugestao": cfg, "camadas": None,
+                "explicacao": f"Camada {camada}: {len(colunas)} coluna(s) de dados ({', '.join(colunas[:6])}"
+                              f"{'…' if len(colunas) > 6 else ''}), sem o desenho"
+                              + (f", {total:,} registro(s)".replace(",", ".") if total else "")
+                              + f". Vem {PASSO_WFS} por vez."}
+    dados, tipo, truncou = _baixa_amostra(url)
+    inicio = dados[:600].lstrip().lower()
+    if b"wfs_capabilities" in dados[:3000].lower() or (inicio.startswith(b"<") and b"featuretypelist" in dados[:200000].lower()):
+        camadas = _camadas_wfs(dados)
+        if not camadas:
+            return {"tipo": "wfs", "sugestao": None, "camadas": None, "explicacao": "É uma API geográfica (WFS), mas sem camadas listadas."}
+        return {"tipo": "wfs", "sugestao": None, "camadas": camadas[:1000],
+                "explicacao": f"É uma API geográfica (WFS) com {len(camadas)} camada(s). Escolha a camada que quer coletar."}
+    if tipo in ("application/json", "application/geo+json", "application/vnd.geo+json", "text/json") or inicio[:1] in (b"{", b"["):
+        if truncou:
+            return {"tipo": "json", "sugestao": {"modo": "json", "url": url, "caminho": ""}, "camadas": None,
+                    "explicacao": "É um JSON grande. Sugeri ler a primeira lista que ele traz; use Testar para conferir."}
+        data = json.loads(dados)
+        geo = isinstance(data, dict) and data.get("type") == "FeatureCollection"
+        linhas = linhas_json(data, "features" if geo else "")
+        if not linhas:
+            return {"tipo": "json", "sugestao": None, "camadas": None, "explicacao": "É um JSON, mas sem registros dentro."}
+        return {"tipo": "geojson" if geo else "json",
+                "sugestao": {"modo": "json", "url": url, "caminho": "features" if geo else ""},
+                "camadas": None,
+                "explicacao": f"É {'um GeoJSON' if geo else 'um JSON'} com {len(linhas)} registro(s) e {len(linhas[0])} coluna(s)"
+                              + (" (o desenho fica de fora; marque 'incluir geometria' se quiser)" if geo else "") + "."}
+    cabeca = dados[:2000].decode("utf-8", "ignore")
+    primeira = cabeca.splitlines()[0] if cabeca else ""
+    if tipo in ("text/csv", "application/csv") or url.lower().split("?")[0].endswith(".csv") or (
+            "<" not in primeira and max(primeira.count(","), primeira.count(";"), primeira.count("\t")) >= 2
+            and tipo.startswith("text/plain")):
+        linhas = linhas_csv(dados) if not truncou else linhas_csv(dados.rsplit(b"\n", 1)[0])
+        if not linhas:
+            return {"tipo": "csv", "sugestao": None, "camadas": None, "explicacao": "É um CSV, mas sem linhas."}
+        return {"tipo": "csv", "sugestao": {"modo": "csv", "url": url}, "camadas": None,
+                "explicacao": f"É um CSV com {len(linhas[0])} coluna(s): {', '.join(list(linhas[0])[:6])}{'…' if len(linhas[0]) > 6 else ''}."}
+    if tipo in ("text/html", "application/xhtml+xml") or inicio.startswith((b"<!doctype", b"<html")):
+        soup = BeautifulSoup(dados, "html.parser")
+        tabelas = [t for t in soup.find_all("table") if len(t.find_all("tr")) >= 3]
+        if tabelas:
+            return {"tipo": "tabela_html", "sugestao": {"modo": "tabela_html", "url": url}, "camadas": None,
+                    "explicacao": f"A página tem {len(tabelas)} tabela(s); vou ler a maior."}
+        if len(soup.find_all("script")) >= 3:
+            return {"tipo": "javascript", "sugestao": {"modo": "tabela_html", "url": url, "renderizar": True}, "camadas": None,
+                    "explicacao": "A página não traz tabela pronta: é montada por JavaScript. Sugeri abri-la num Chrome de verdade; "
+                                  "se o Testar não achar dados, os dados vêm de uma API interna (peça para investigar) ou exigem login/CAPTCHA."}
+        return {"tipo": "html", "sugestao": None, "camadas": None, "explicacao": "Página sem tabela nem dados que eu reconheça."}
+    return {"tipo": tipo or "desconhecido", "sugestao": None, "camadas": None,
+            "explicacao": f"Não reconheci o conteúdo ({tipo or 'tipo desconhecido'}). Para arquivos (zip, planilha, PDF) use o modo de arquivos de uma pasta."}
