@@ -593,7 +593,12 @@ def _cabecalho_remoto(url: str) -> tuple[int | None, datetime | None]:
     try:
         with http_client.new_client(url, timeout=15) as c:
             # sem compressao: senao o tamanho informado e o do pacote, e nao o do arquivo
-            resp = c.head(url, headers={"Accept-Encoding": "identity"})
+            sem_compressao = {"Accept-Encoding": "identity"}
+            resp = c.head(url, headers=sem_compressao)
+            if resp.status_code in (403, 405, 501):
+                # ha site (gov.br) que recusa HEAD mas entrega o arquivo: abre o pedido normal e le so o cabecalho
+                with c.stream("GET", url, headers=sem_compressao) as resp:
+                    pass
         if resp.status_code >= 400:
             return None, None
         tam = resp.headers.get("content-length")
