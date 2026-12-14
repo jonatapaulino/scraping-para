@@ -2218,7 +2218,7 @@ def coletar_fonte(self, payload: dict):
     with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp:
         try:
             total, n_colunas = _linhas_para_csv(
-                coleta.buscar_linhas(cfg, pausa=config.DISCOVERY_DELAY_SECONDS), tmp, job_id
+                coleta.buscar_linhas(cfg, pausa=config.DISCOVERY_DELAY_SECONDS, retomar=True), tmp, job_id
             )
         except _Cancelado:
             log.info("Job %s cancelado durante a coleta", job_id)

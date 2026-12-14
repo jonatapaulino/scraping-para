@@ -22,13 +22,16 @@ pagina): ``{offset}`` vira 0, passo, 2*passo...
 """
 import csv
 import ftplib
+import gzip
 import hashlib
 import io
 import ipaddress
 import json
 import logging
 import math
+import os
 import re
+import shutil
 import socket
 import time
 from functools import lru_cache
@@ -39,7 +42,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app import config, http_client
+from app import config, http_client, storage
 
 
 log = logging.getLogger(__name__)
@@ -553,14 +556,61 @@ def _pagina_insistindo(cfg: ColetaConfig, url: str) -> list[dict]:
     return _pagina(cfg, url)
 
 
-def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: float = 0) -> Iterator[dict]:
+PAGINAS_VALEM_SEGUNDOS = 24 * 3600
+
+
+class _PaginasGuardadas:
+    """Paginas ja baixadas de uma coleta paginada, numa pasta oculta: se a coleta desistir no meio, a proxima
+    tentativa continua de onde parou em vez de recomecar. Vale por 24h e e apagada quando a coleta termina.
+    Falha ao ler ou gravar aqui nunca derruba a coleta: a pagina e simplesmente buscada no site."""
+
+    def __init__(self, cfg: ColetaConfig):
+        base = storage.raiz() / ".paginas"
+        self.pasta = base / hashlib.sha1(cfg.model_dump_json().encode()).hexdigest()
+        limite = time.time() - PAGINAS_VALEM_SEGUNDOS
+        try:
+            for velha in base.iterdir() if base.exists() else []:
+                if velha.stat().st_mtime < limite:
+                    shutil.rmtree(velha, ignore_errors=True)
+        except OSError:
+            log.warning("Nao consegui limpar as paginas guardadas", exc_info=True)
+
+    def ler(self, i: int) -> list[dict] | None:
+        try:
+            with gzip.open(self.pasta / f"{i}.json.gz", "rt", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError, EOFError):
+            return None
+
+    def gravar(self, i: int, linhas: list[dict]) -> None:
+        try:
+            self.pasta.mkdir(parents=True, exist_ok=True)
+            parcial = self.pasta / f"{i}.parcial"
+            with gzip.open(parcial, "wt", encoding="utf-8") as f:
+                json.dump(linhas, f, ensure_ascii=False, default=str)
+            os.replace(parcial, self.pasta / f"{i}.json.gz")
+        except OSError:
+            log.warning("Nao consegui guardar a pagina %d", i, exc_info=True)
+
+    def apagar(self) -> None:
+        shutil.rmtree(self.pasta, ignore_errors=True)
+
+
+def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: float = 0,
+                  retomar: bool = False) -> Iterator[dict]:
     paginado = "{page}" in cfg.url or "{offset}" in cfg.url
     n = min(cfg.max_paginas, max_paginas or cfg.max_paginas) if paginado else 1
     anterior = None
+    guardadas = _PaginasGuardadas(cfg) if retomar and paginado else None
     for i in range(n):
         url = cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo))
         # so insiste na coleta paginada de verdade; na previa (max_paginas informado) o erro volta na hora
-        linhas = _pagina_insistindo(cfg, url) if paginado and max_paginas is None else _pagina(cfg, url)
+        linhas = guardadas.ler(i) if guardadas else None
+        veio_do_site = linhas is None
+        if veio_do_site:
+            linhas = _pagina_insistindo(cfg, url) if paginado and max_paginas is None else _pagina(cfg, url)
+            if guardadas and linhas:
+                guardadas.gravar(i, linhas)
         if paginado and i and i % 50 == 0:
             log.info("Coleta paginada: %d de ate %d paginas", i, n)
         if not linhas:
@@ -572,8 +622,10 @@ def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: floa
             break  # o site repete a ultima pagina em vez de vir vazio
         anterior = assinatura
         yield from linhas
-        if paginado and i < n - 1 and pausa:
+        if paginado and i < n - 1 and pausa and veio_do_site:
             time.sleep(pausa)
+    if guardadas:
+        guardadas.apagar()
 
 
 def testar(cfg: ColetaConfig, amostra: int = 15) -> dict:
