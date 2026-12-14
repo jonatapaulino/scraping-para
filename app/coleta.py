@@ -26,6 +26,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import logging
 import math
 import re
 import socket
@@ -34,10 +35,14 @@ from functools import lru_cache
 from typing import Iterator, Literal
 from urllib.parse import quote, unquote, urljoin, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import config, http_client
+
+
+log = logging.getLogger(__name__)
 
 
 class ColetaConfig(BaseModel):
@@ -481,12 +486,36 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
         return linhas_tabela(resp.text, cfg.caminho, str(resp.url))
 
 
+ESPERAS_PAGINA = (5, 20, 60)  # segundos entre as novas tentativas de uma pagina
+
+
+def _pagina_insistindo(cfg: ColetaConfig, url: str) -> list[dict]:
+    """Numa coleta de centenas de paginas, uma falha passageira (site lento, erro 5xx, resposta
+    cortada) jogava fora tudo o que ja tinha vindo: insiste so naquela pagina antes de desistir."""
+    for espera in ESPERAS_PAGINA:
+        try:
+            return _pagina(cfg, url)
+        except (httpx.TransportError, json.JSONDecodeError):
+            pass
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code < 500 and code not in (408, 429):
+                raise
+        log.warning("Pagina falhou, nova tentativa em %ss: %s", espera, url)
+        time.sleep(espera)
+    return _pagina(cfg, url)
+
+
 def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: float = 0) -> Iterator[dict]:
     paginado = "{page}" in cfg.url or "{offset}" in cfg.url
     n = min(cfg.max_paginas, max_paginas or cfg.max_paginas) if paginado else 1
     anterior = None
     for i in range(n):
-        linhas = _pagina(cfg, cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo)))
+        url = cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo))
+        # so insiste na coleta paginada de verdade; na previa (max_paginas informado) o erro volta na hora
+        linhas = _pagina_insistindo(cfg, url) if paginado and max_paginas is None else _pagina(cfg, url)
+        if paginado and i and i % 50 == 0:
+            log.info("Coleta paginada: %d de ate %d paginas", i, n)
         if not linhas:
             break
         assinatura = hashlib.sha1(

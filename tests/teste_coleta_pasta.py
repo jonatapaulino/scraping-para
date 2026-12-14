@@ -164,6 +164,25 @@ f4 = coleta.listar_ftp(coleta.ColetaConfig(url="ftp://ftp.exemplo.gov.br/pub/dad
 check(len(f4) == 1 and f4[0]["nome"] == "BASE01.dbc" and f4[0]["tamanho"] == 2100, "link direto de arquivo FTP")
 check(coleta.testar(fcfg())["colunas"] == ["nome", "tipo", "url", "tamanho"], "Testar mostra nome, tipo, url e tamanho")
 check(conexoes and conexoes[0] == ("ftp.exemplo.gov.br", 21), f"conecta no host e porta certos ({conexoes[:1]})")
+# coleta paginada: a pagina que falha e tentada de novo, sem recomecar as anteriores
+pedidas, quedas = [], [1]
+_original, coleta.ESPERAS_PAGINA = coleta._pagina, (0, 0)
+
+
+def _instavel(cfg, url):
+    pedidas.append(url)
+    if url.endswith("p=2") and quedas:
+        quedas.pop()
+        raise httpx.ReadTimeout("lento")
+    n = int(url.rsplit("=", 1)[1])
+    return [{"n": n}] if n <= 3 else []
+
+
+coleta._pagina = _instavel
+pag = coleta.ColetaConfig(url="https://x.gov.br/a?p={page}", modo="json", max_paginas=10)
+check([x["n"] for x in coleta.buscar_linhas(pag)] == [1, 2, 3] and pedidas.count("https://x.gov.br/a?p=1") == 1
+      and pedidas.count("https://x.gov.br/a?p=2") == 2, f"so a pagina 2 e repetida ({pedidas})")
+coleta._pagina = _original
 check(coleta._nome_legivel("Norte\xf4.7z") == "Norte\xf4.7z" and coleta._nome_legivel("Ma\xc3\xa7a.csv") == "Ma\xe7a.csv",
       "nome de FTP: latin-1 fica como esta, UTF-8 e recomposto")
 d = coleta.detectar("ftp://ftp.exemplo.gov.br/pub/dados/")
