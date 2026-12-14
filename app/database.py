@@ -64,6 +64,12 @@ def _migrate() -> None:
                 if cols and name not in cols:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
                     log.info("Coluna %s.%s adicionada", table, name)
+        # a exportacao pagina pela data da ultima mudanca: sem indice, ordenava os 100 mil documentos a cada pagina
+        if _columns(conn, "documento"):
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS ix_documento_alterado "
+                "ON documento ((coalesce(alterado_em, downloaded_at, created_at)), id)"
+            ))
         # bancos antigos criaram 'tipo' como VARCHAR(10) — nomes de dataset
         # como 'transf_voluntarias' (18) nao cabiam
         for table in ("secretaria", "scraping_job"):

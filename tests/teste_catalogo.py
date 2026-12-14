@@ -48,9 +48,19 @@ with SessionLocal() as s:
     doc(sec.id, "https://x.pa.gov.br/falhou.pdf", "raw-docs/SESPA/y.pdf", ontem, DownloadStatus.FAILED)
     s.commit()
 
+from sqlalchemy import event, text
+
+from app.database import engine
+
+with engine.connect() as conn:
+    check(conn.execute(text("select 1 from pg_indexes where indexname = 'ix_documento_alterado'")).first() is not None,
+          "indice pela data de mudanca criado")
+consultas = []
+event.listen(engine, "before_cursor_execute", lambda *a: consultas.append(1))
 routers._CACHE_CURTO.clear()
 with SessionLocal() as s:
     r = {x["fonte"]: x for x in routers.catalogo_resumo(s)}
+check(len(consultas) <= 2, f"o resumo usa 2 consultas, nao uma por fonte ({len(consultas)})")
 check(set(r) == {"folha", "datasus_sih", "SESPA_T"} and r["folha"]["arquivos"] == 1 and r["SESPA_T"]["arquivos"] == 1,
       f"resumo por fonte, so o que deu certo ({sorted(r)})")
 check(r["folha"]["colunas"] == ["mes", "nome_servidor", "valor"] and r["folha"]["colunas_pessoais"] == ["nome_servidor"],
