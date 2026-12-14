@@ -300,6 +300,22 @@ def motivo_legivel(exc: BaseException) -> str:
     return f"{exc.__class__.__name__}: {str(exc)[:200]}"
 
 
+def _registra_coleta_morta(s, job_id: uuid.UUID, exc: BaseException) -> None:
+    """Coleta de fonte que esgotou as tentativas: fica registrada como falha, com o motivo. Sem isso a
+    tarefa aparecia como concluida e sem arquivo nenhum."""
+    job = s.get(ScrapingJob, job_id)
+    sec = s.get(Secretaria, job.secretaria_id) if job else None
+    if sec is None:
+        return
+    s.execute(
+        pg_insert(Documento)
+        .values(secretaria_id=sec.id, job_id=job_id, url_origem=f"coleta://{sec.sigla}/{job_id}",
+                status_download=DownloadStatus.FAILED,
+                erro=f"Falhou depois de várias tentativas: {motivo_legivel(exc)} ({type(exc).__name__}: {exc})"[:500])
+        .on_conflict_do_nothing(index_elements=["url_origem"])
+    )
+
+
 class DeadLetterTask(Task):
     """Ao esgotar os retries, publica o payload na DLX para analise manual."""
 
@@ -360,6 +376,8 @@ class DeadLetterTask(Task):
                         erro=f"Falhou depois de várias tentativas: {motivo_legivel(exc)}",
                     )
                 elif job_id:
+                    if self.name.endswith(".coletar_fonte"):
+                        _registra_coleta_morta(s, uuid.UUID(job_id), exc)
                     finish_task_unit(s, job_id)  # unidade de pagina (sem documento)
         except Exception:
             log.exception("Falha ao fechar unidade morta (job=%s doc=%s)", job_id, doc_id)
