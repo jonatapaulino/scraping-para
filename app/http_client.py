@@ -36,7 +36,8 @@ def _proxy() -> str | None:
 # Os perfis embutidos abaixo valem sempre; o arquivo PERFIS_SITES (um JSON {host: perfil}) pode acrescentar
 # ou trocar perfis SEM lancar versao nova. Um arquivo invalido e ignorado (o sistema segue com o padrao).
 _CERTS = os.path.join(os.path.dirname(__file__), "certs")
-PERFIS_PADRAO = {"download.inep.gov.br": {"cadeia": "rnp_icpedu_gr46_ov_tls_ca_2025.pem"}}
+PERFIS_PADRAO = {"download.inep.gov.br": {"cadeia": "rnp_icpedu_gr46_ov_tls_ca_2025.pem"},
+                 "geoserver.funai.gov.br": {"cadeia": "sectigo_ov_r36.pem"}}
 PERFIS_ARQUIVO = os.getenv("PERFIS_SITES", os.path.join(config.ARQUIVOS_DIR, ".perfis", "sites.json"))
 _perfis_cache: dict = {"mtime": None, "dados": {}}
 _ctx_cache: dict = {}
