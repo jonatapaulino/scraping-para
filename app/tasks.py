@@ -781,8 +781,9 @@ def _fetch_bruto(dataset: str, spec, job_id: uuid.UUID, documento_id: uuid.UUID,
     log.info("%s %s: %d baixado(s), %d ja estavam, %d falha(s)", dataset, rotulo, novos, pulados, len(falhas))
 
 
-def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes, bool]:
-    """Baixa `url` em tmp. Devolve (tamanho, primeiros bytes, magic_truncado)."""
+def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha, qualquer: bool = False) -> tuple[int, bytes, bool]:
+    """Baixa `url` em tmp. Devolve (tamanho, primeiros bytes, magic_truncado). Sem `qualquer`, para
+    logo no comeco o que nao e PDF/ZIP/RAR; fontes 'pasta' guardam o arquivo como vier (CSV, DBC...)."""
     size = 0
     first = b""
     truncated = False
@@ -791,7 +792,7 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
         for chunk in resp.iter_bytes(256 * 1024):
             if len(first) < len(PDF_MAGIC):
                 first += chunk[: len(PDF_MAGIC) - len(first)]
-                if len(first) >= len(PDF_MAGIC) and not (
+                if not qualquer and len(first) >= len(PDF_MAGIC) and not (
                     first == PDF_MAGIC or first.startswith(ZIP_MAGIC) or first.startswith(RAR_MAGIC[:5])
                 ):
                     truncated = True
@@ -802,7 +803,7 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
     return size, first, truncated
 
 
-def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
+def _stream_https_se_preciso(client: httpx.Client, url: str, tmp, qualquer: bool = False):
     """Como _stream_to_tmp, mas se o http:// nao conecta (timeout/erro de conexao)
     tenta o mesmo endereco em https:// — ha sites (ex.: saude.pa.gov.br) que so
     respondem em https. Devolve (tamanho, primeiros bytes, magic_truncado, sha)."""
@@ -815,7 +816,7 @@ def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
         tmp.seek(0)
         tmp.truncate(0)
         try:
-            res = (*_stream_to_tmp(client, alvo, tmp, sha), sha)
+            res = (*_stream_to_tmp(client, alvo, tmp, sha, qualquer), sha)
             if i > 0:
                 http_client.HOSTS_SO_HTTPS.add(http_client._host(url))
             return res
@@ -1078,7 +1079,7 @@ def download_document(self, payload: dict):
                     if bruto and url.lower().startswith("ftp://"):
                         size, first = coleta.baixar_ftp(url, tmp, sha)
                     else:
-                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
+                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp, bruto)
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     alt = _fallback_url(url, base_url) if 400 <= code < 500 else None
@@ -1088,7 +1089,7 @@ def download_document(self, payload: dict):
                     tmp.seek(0)
                     tmp.truncate(0)
                     sha = hashlib.sha256()
-                    size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha)
+                    size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha, bruto)
         except ftplib.error_perm as exc:  # FTP: arquivo nao existe ou sem permissao
             with SessionLocal() as s:
                 _fecha_documento(
