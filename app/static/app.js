@@ -339,6 +339,8 @@ function desenhaSecretarias() {
             `<td class="nowrap"><button class="mini" data-toggle-id="${s.id}" data-ativa="${s.is_ativa}">${
               s.is_ativa ? "desativar" : "reativar"
             }</button>${
+              s.tipo === "coleta" || s.tipo === "envio" ? ` <a class="mini" href="/api/v1/manifesto?sigla=${encodeURIComponent(s.sigla)}" title="Baixar o manifest.json: de onde veio, como, quando e quais arquivos">manifesto</a>` : ""
+            }${
               s.tipo === "crawl" || s.tipo === "coleta" || s.tipo === "envio" ? ` <button class="mini" data-del-id="${s.id}" data-sigla="${esc(s.sigla)}" title="Excluir fonte e histórico (os arquivos baixados ficam)">excluir</button>` : ""
             }</td></tr>`
         )
