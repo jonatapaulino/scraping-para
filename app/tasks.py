@@ -2389,6 +2389,7 @@ def coletas_reprocessaveis(session, slug: str) -> tuple[list, int]:
         )
     ).scalars().all()
     itens, sem = [], 0
+    indice = datasus.indice_bruto(slug)
     for doc in docs:
         t = _tarefa_para(doc)
         if t is None:
@@ -2396,7 +2397,7 @@ def coletas_reprocessaveis(session, slug: str) -> tuple[list, int]:
             continue
         payload = t[1]
         siglas = payload["orgao"].split("+") if payload.get("orgao") else None
-        if datasus.tem_bruto(slug, payload["recorte"], siglas):
+        if datasus.tem_bruto(slug, payload["recorte"], siglas, indice):
             itens.append((doc, {**payload, "reprocessar": True}))
         else:
             sem += 1
