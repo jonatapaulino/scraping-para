@@ -58,6 +58,7 @@ class ColetaConfig(BaseModel):
     cabecalhos: str = Field(default="", max_length=2000)  # "Nome: valor" por linha
     passo: int = Field(default=0, ge=0, le=100_000)  # registros por pagina, para {offset} na URL
     incluir_geometria: bool = False  # GeoJSON: guarda o desenho (coluna "geometria"); padrao: so as propriedades
+    corpo: str = Field(default="", max_length=4000)  # JSON enviado por POST (APIs que recebem a pergunta no corpo)
 
     @field_validator("url")
     @classmethod
@@ -66,6 +67,23 @@ class ColetaConfig(BaseModel):
         if not re.match(r"^(https?|ftp)://[^\s/]+", v):
             raise ValueError("URL invalida — use http(s)://host/caminho (ou ftp://host/pasta/ no modo pasta)")
         return v
+
+    @field_validator("corpo")
+    @classmethod
+    def _corpo_json(cls, v: str) -> str:
+        v = v.strip()
+        if v:
+            try:
+                json.loads(v)
+            except ValueError:
+                raise ValueError("O corpo da consulta precisa ser um JSON válido")
+        return v
+
+    @model_validator(mode="after")
+    def _corpo_so_em_api(self):
+        if self.corpo and self.modo not in ("json", "csv"):
+            raise ValueError("O corpo da consulta só vale nos modos 'API / JSON' e 'CSV'")
+        return self
 
     @field_validator("caminho", "cabecalhos")
     @classmethod
@@ -141,6 +159,21 @@ def _registros(lista: list, incluir_geometria: bool = False) -> list[dict]:
 csv.field_size_limit(50_000_000)  # uma coluna de geometria pode passar do limite padrao (128 mil)
 
 
+def _sem_preambulo(texto: str) -> str:
+    """Relatorios exportados trazem titulo e data antes do cabecalho, separados por uma linha em branco.
+    So corta nesse formato exato (linhas de um campo so + linha em branco + cabecalho com 3 ou mais colunas)."""
+    linhas = texto.splitlines(keepends=True)
+    for i, linha in enumerate(linhas[:10]):
+        if linha.strip() or not i:
+            continue
+        antes, depois = linhas[:i], linhas[i + 1:]
+        um_campo = all(len([c for c in re.split(r"[,;\t|]", x.strip()) if c]) <= 1 for x in antes)
+        if um_campo and depois and max(depois[0].count(s) for s in ",;\t|") >= 2:
+            return "".join(depois)
+        break
+    return texto
+
+
 def linhas_csv(dados: bytes) -> list[dict]:
     """CSV -> linhas. Detecta a codificacao (UTF-8 com/sem BOM, senao Latin-1) e o separador (, ; tab |)."""
     try:
@@ -149,6 +182,7 @@ def linhas_csv(dados: bytes) -> list[dict]:
         texto = dados.decode("latin-1")
     if not texto.strip():
         return []
+    texto = _sem_preambulo(texto)
     primeira = texto.splitlines()[0]
     separador = max(",;\t|", key=primeira.count)
     linhas = list(csv.reader(io.StringIO(texto), delimiter=separador))
@@ -486,7 +520,11 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
         return linhas_tabela(http_client.render(url), cfg.caminho, url)
     with http_client.new_client(url, event_hooks={"request": [_checa_requisicao]}) as c:
         c.headers.update(_cabecalhos(cfg))
-        resp = c.get(url)
+        if cfg.corpo:
+            c.headers.setdefault("Content-Type", "application/json")
+            resp = c.post(url, content=cfg.corpo.encode("utf-8"))
+        else:
+            resp = c.get(url)
         resp.raise_for_status()
         if cfg.modo == "csv":
             return linhas_csv(resp.content)

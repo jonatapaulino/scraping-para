@@ -54,6 +54,7 @@ _EXT_ARQUIVO = (".pdf", ".zip", ".xlsx", ".docx", ".rar")
 # isto um .csv ou .7z era gravado como "doc-....pdf")
 _EXT_NOME = _EXT_ARQUIVO + (".csv", ".xls", ".ods", ".json", ".geojson", ".7z", ".gz", ".tar", ".dbc", ".dbf",
                             ".gpkg", ".kml", ".kmz", ".shp", ".txt", ".xml", ".doc", ".parquet")
+EXT_ENVIO = _EXT_NOME  # o que o painel aceita no envio de arquivo
 _TIPOS = {".pdf": "application/pdf", ".zip": "application/zip",
           ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

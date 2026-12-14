@@ -433,8 +433,9 @@
         <label id="col-render-label" hidden title="Carrega a página num Chrome de verdade (para tabelas ou listas de arquivos montadas por JavaScript)"><input type="checkbox" id="col-render"> página com JavaScript</label>
       </div>
       <details>
-        <summary>avançado — cabeçalhos (ex.: token de acesso)</summary>
+        <summary>avançado — cabeçalhos (ex.: token de acesso) e consulta por POST</summary>
         <textarea id="col-cab" rows="2" placeholder="Authorization: Bearer xxxxx" maxlength="2000"></textarea>
+        <textarea id="col-corpo" rows="3" placeholder='Só para APIs que recebem a pergunta por POST — JSON, ex.: {"flow": "export"}' maxlength="4000"></textarea>
       </details>
       <div class="start-actions">
         <button type="button" id="col-testar">🔍 Testar</button>
@@ -445,6 +446,16 @@
       </div>
     </form>
     <div id="col-preview" class="result"></div>
+    <details class="envio">
+      <summary>📤 Enviar um arquivo baixado à mão (para sites que recusam o sistema)</summary>
+      <form id="envio-form" class="col-linha">
+        <input id="envio-sigla" placeholder="SIGLA (ex.: IPS)" maxlength="20" required>
+        <input id="envio-arquivo" type="file" multiple required>
+        <button class="primary" id="envio-salvar">Enviar</button>
+        <span class="hint" id="envio-estado"></span>
+      </form>
+      <p class="hint">O arquivo entra na lista de arquivos como os coletados. Enviar de novo com o mesmo nome substitui.</p>
+    </details>
   </section>
 
   <section class="panel" data-view="fontes">
@@ -512,6 +523,6 @@
 </div>
 
 <div id="toast"></div>
-<script src="app.js?v=47"></script>
+<script src="app.js?v=48"></script>
 </body>
 </html>

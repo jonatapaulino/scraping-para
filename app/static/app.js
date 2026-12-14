@@ -303,7 +303,7 @@ function desenhaSecretarias() {
           (s) =>
             `<label title="${esc(s.tipo === 'crawl' || s.tipo === 'coleta' ? s.url_base : (s.sigla === 'IOEPA' ? 'Diário Oficial do Estado — escolha os anos ao lado' : 'fonte de API — use a seção Folha'))}"><input type="checkbox" value="${esc(s.sigla)}" ${
               s.is_ativa && (s.tipo === "crawl" || s.tipo === "coleta" || s.sigla === "IOEPA") ? "" : "disabled"
-            }> ${esc(s.sigla)}${s.is_ativa ? "" : " (inativa)"}${s.tipo === "crawl" ? "" : s.tipo === "coleta" ? " (coleta)" : s.sigla === "IOEPA" ? " (Diário Oficial)" : " (API)"}</label>`
+            }> ${esc(s.sigla)}${s.is_ativa ? "" : " (inativa)"}${s.tipo === "crawl" ? "" : s.tipo === "coleta" ? " (coleta)" : s.tipo === "envio" ? " (enviado)" : s.sigla === "IOEPA" ? " (Diário Oficial)" : " (API)"}</label>`
         )
         .join("")
     : '<span class="empty">nenhuma cadastrada</span>';
@@ -312,10 +312,11 @@ function desenhaSecretarias() {
         .map(
           (s) =>
             `<tr class="${s.is_ativa ? "" : "inativa"}"><td class="nowrap"><b>${esc(s.sigla)}</b></td>` +
-            `<td class="c nowrap"><span class="badge ${s.tipo === "crawl" ? "PORTAL" : s.tipo === "coleta" ? "COLETA" : "API"}" title="${
+            `<td class="c nowrap"><span class="badge ${s.tipo === "crawl" ? "PORTAL" : s.tipo === "coleta" || s.tipo === "envio" ? "COLETA" : "API"}" title="${
               s.tipo === "crawl" ? "Portal: baixa os PDFs do site" : s.tipo === "coleta" ? "Coleta: API ou tabela, gera CSV"
+              : s.tipo === "envio" ? "Arquivos enviados à mão pelo painel"
               : s.sigla === "IOEPA" ? "Diário Oficial do Estado" : "Fonte de API (dados abertos)"
-            }">${s.tipo === "crawl" ? "Portal" : s.tipo === "coleta" ? "Coleta" : s.sigla === "IOEPA" ? "Diário" : "API"}</span></td>` +
+            }">${s.tipo === "crawl" ? "Portal" : s.tipo === "coleta" ? "Coleta" : s.tipo === "envio" ? "Envio" : s.sigla === "IOEPA" ? "Diário" : "API"}</span></td>` +
             `<td class="url" title="${esc(s.url_base)}"><span class="url-txt">${esc(s.url_base)}</span>${
               s.tipo === "crawl" ? ` <button class="mini" data-url-id="${esc(s.id)}" data-url="${esc(s.url_base)}" title="Editar URL">✎</button>`
               : s.tipo === "coleta" ? ` <button class="mini" data-coleta-id="${s.id}" title="Editar a configuração desta fonte (abre o formulário acima)">✎ config</button>` : ""
@@ -338,7 +339,7 @@ function desenhaSecretarias() {
             `<td class="nowrap"><button class="mini" data-toggle-id="${s.id}" data-ativa="${s.is_ativa}">${
               s.is_ativa ? "desativar" : "reativar"
             }</button>${
-              s.tipo === "crawl" || s.tipo === "coleta" ? ` <button class="mini" data-del-id="${s.id}" data-sigla="${esc(s.sigla)}" title="Excluir fonte e histórico (os arquivos baixados ficam)">excluir</button>` : ""
+              s.tipo === "crawl" || s.tipo === "coleta" || s.tipo === "envio" ? ` <button class="mini" data-del-id="${s.id}" data-sigla="${esc(s.sigla)}" title="Excluir fonte e histórico (os arquivos baixados ficam)">excluir</button>` : ""
             }</td></tr>`
         )
         .join("")
@@ -494,6 +495,7 @@ function colConfig() {
     cabecalhos: $("col-cab").value.trim(),
     passo: parseInt($("col-passo").value, 10) || 0,
     incluir_geometria: $("col-geom").checked,
+    corpo: modo === "json" || modo === "csv" ? $("col-corpo").value.trim() : "",
   };
 }
 
@@ -538,6 +540,7 @@ function editarColeta(id) {
   $("col-cab").value = c.cabecalhos || "";
   $("col-passo").value = c.passo || 0;
   $("col-geom").checked = !!c.incluir_geometria;
+  $("col-corpo").value = c.corpo || "";
   $("col-cancelar-edicao").hidden = false;
   $("col-estado").textContent = `editando ${s.sigla}`;
   colAjustaModo();
@@ -687,6 +690,32 @@ $("col-form").addEventListener("submit", async (e) => {
     toast(err.message, true);
   } finally {
     $("col-salvar").disabled = false;
+  }
+});
+
+$("envio-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const arquivos = [...$("envio-arquivo").files];
+  const sigla = $("envio-sigla").value.trim();
+  $("envio-salvar").disabled = true;
+  try {
+    for (const [i, f] of arquivos.entries()) {
+      $("envio-estado").textContent = `enviando ${i + 1} de ${arquivos.length}…`;
+      await api(`/envios?sigla=${encodeURIComponent(sigla)}&nome=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: f,
+      });
+    }
+    toast(`${arquivos.length} arquivo(s) guardado(s)`);
+    $("envio-form").reset();
+    loadSecretarias();
+    loadJobs();
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    $("envio-estado").textContent = "";
+    $("envio-salvar").disabled = false;
   }
 });
 
