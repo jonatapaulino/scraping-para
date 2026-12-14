@@ -1092,7 +1092,7 @@ def download_document(self, payload: dict):
     truncated_magic = False
     with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp:
         try:
-            with http_client.new_client() as c:
+            with http_client.new_client(url) as c:
                 try:
                     if bruto and url.lower().startswith("ftp://"):
                         size, first = coleta.baixar_ftp(url, tmp, sha)

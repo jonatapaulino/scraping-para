@@ -326,7 +326,7 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
         if cfg.renderizar:
             html, base = http_client.render(pagina), pagina
         else:
-            with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+            with http_client.new_client(pagina, event_hooks={"request": [_checa_requisicao]}) as c:
                 c.headers.update(_cabecalhos(cfg))
                 resp = c.get(pagina)
                 resp.raise_for_status()
@@ -475,7 +475,7 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
     checa_destino(url)
     if cfg.modo == "tabela_html" and cfg.renderizar:
         return linhas_tabela(http_client.render(url), cfg.caminho, url)
-    with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+    with http_client.new_client(url, event_hooks={"request": [_checa_requisicao]}) as c:
         c.headers.update(_cabecalhos(cfg))
         resp = c.get(url)
         resp.raise_for_status()
