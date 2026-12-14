@@ -1168,6 +1168,20 @@ $("bruto-lista").addEventListener("click", async (e) => {
   }
 });
 
+async function loadCatalogo() {
+  $("catalogo-lista").innerHTML = "carregando…";
+  let linhas;
+  try { linhas = await api("/catalogo"); } catch (e) { $("catalogo-lista").textContent = "Não consegui carregar o catálogo."; return; }
+  $("catalogo-lista").innerHTML = linhas.length
+    ? `<div class="prev-wrap"><table><thead><tr><th>fonte</th><th>arquivos</th><th>tamanho</th><th>mudou em</th><th>colunas</th><th></th></tr></thead><tbody>` +
+      linhas.map((f) => `<tr><td>${esc(f.nome)}</td><td>${num(f.arquivos)}</td><td>${fmtBytes(f.bytes)}</td>` +
+        `<td class="nowrap">${f.alterado_em ? esc(new Date(f.alterado_em).toLocaleString("pt-BR")) : "–"}</td>` +
+        `<td title="${esc(f.colunas.join(", "))}">${f.colunas.length ? num(f.colunas.length) : "–"}</td>` +
+        `<td title="${esc(f.colunas_pessoais.join(", "))}">${f.colunas_pessoais.length ? "⚠ pode ter dado pessoal" : ""}</td></tr>`).join("") +
+      "</tbody></table></div>"
+    : "Nada guardado ainda.";
+}
+
 async function loadSaude() {
   try {
     const d = await api("/saude");
@@ -1530,7 +1544,7 @@ function irPara(secao, atualizaHash = true) {
   if (atualizaHash && location.hash !== "#" + secao) history.replaceState(null, "", "#" + secao);
   window.scrollTo(0, 0);
   if (secao === "saude") loadSaude();
-  if (secao === "documentos") loadBruto();
+  if (secao === "documentos") { loadBruto(); loadCatalogo(); }
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ir]");
