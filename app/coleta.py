@@ -404,7 +404,30 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
             except ValueError:
                 continue  # link para endereco interno: ignora
             achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "", "url": u}
+        if visitadas == 1 and not achados:
+            _links_no_conteudo(html, filtro, achados)
     return list(achados.values())
+
+
+_URL_SOLTA = re.compile(r"""https?://[^\s"'<>\\]+""")
+
+
+def _links_no_conteudo(html: str, filtro, achados: dict) -> None:
+    """Paginas montadas por JavaScript (ex.: dadosabertos.saude.gov.br) trazem os enderecos dos arquivos
+    soltos no conteudo, sem <a href>. So vale quando a pagina nao tem nenhum link comum para arquivo."""
+    for u in _URL_SOLTA.findall(html.replace("\\/", "/")):
+        u = u.rstrip(".,;)")
+        if len(achados) >= MAX_ARQUIVOS_PASTA or u in achados:
+            continue
+        caminho = urlparse(u).path
+        nome = unquote(caminho.rsplit("/", 1)[-1])
+        if not nome or not _EXT_ARQUIVO.search(sem_sufixo_plone(u)) or (filtro is not None and not filtro.search(nome)):
+            continue
+        try:
+            checa_destino(u)
+        except ValueError:
+            continue
+        achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower(), "url": u}
 
 
 def _partes_ftp(url: str) -> tuple[str, int, str]:
