@@ -375,10 +375,18 @@ def _brutos(slug: str, recorte: dict, ufs: set) -> list[dict]:
     return sorted(achados, key=lambda m: (m["uf"], m["nome"]))
 
 
-def tem_bruto(slug: str, recorte: dict, siglas: Optional[list]) -> bool:
+def indice_bruto(slug: str) -> set:
+    """{(uf, ano, mes)} com bruto guardado. Quem confere muitas coletas monta uma vez so (ler os manifestos
+    para cada uma das milhares de coletas travaria o painel)."""
+    return {(m["uf"], m["ano"], m.get("mes")) for m in bruto.manifestos(slug)}
+
+
+def tem_bruto(slug: str, recorte: dict, siglas: Optional[list], indice: Optional[set] = None) -> bool:
     """True se ha bruto guardado para TODAS as UFs da coleta (da para reprocessar)."""
     ufs = _ufs(siglas)
-    return bool(ufs) and {m["uf"] for m in _brutos(slug, recorte, ufs)} == ufs
+    if indice is None:
+        indice = indice_bruto(slug)
+    return bool(ufs) and all((uf, recorte.get("ano"), recorte.get("mes")) in indice for uf in ufs)
 
 
 def linhas(slug: str, recorte: dict, siglas: Optional[list]) -> Iterator[dict]:

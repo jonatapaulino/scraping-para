@@ -18,7 +18,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auto_dados, bruto, coleta, config, datasus, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
+from app import auto_dados, bruto, catalogo, coleta, config, datasus, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -473,6 +473,22 @@ def update_secretaria(sec_id: uuid.UUID, req: SecretariaUpdate, s: Session = Dep
     return sec
 
 
+@router.get("/catalogo")
+def catalogo_resumo(s: Session = Depends(get_session)):
+    """O que existe: uma linha por fonte, com tamanho, ultima mudanca e colunas."""
+    return _cache_curto("catalogo", 60, lambda: catalogo.resumo(s, _DATASET_PT))
+
+
+@router.get("/catalogo/arquivos")
+def catalogo_arquivos(fonte: str | None = None, desde: str | None = None, apos: str | None = None,
+                      limite: int = 200, s: Session = Depends(get_session)):
+    """Os arquivos prontos; `desde` = so o que mudou depois dessa data; `apos` = proxima pagina."""
+    try:
+        return catalogo.arquivos(s, fonte, desde, apos, limite)
+    except ValueError as exc:
+        raise HTTPException(400, f"Parâmetro inválido: {exc}")
+
+
 @router.get("/bruto")
 def listar_bruto(s: Session = Depends(get_session)):
     """Zona bruta (piloto DATASUS): o que esta guardado e quantas coletas da para reprocessar."""
@@ -912,8 +928,9 @@ def document_file(doc_id: uuid.UUID, download: bool = False, s: Session = Depend
         raise HTTPException(404, "Arquivo nao esta mais na pasta de downloads")
     filename = key.rsplit("/", 1)[-1]
     media_type = {".csv": "text/csv", ".zip": "application/zip",
+                  ".pdf": "application/pdf",
                   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}.get(
-        os.path.splitext(filename.lower())[1], "application/pdf")
+        os.path.splitext(filename.lower())[1], "application/octet-stream")
     return FileResponse(
         storage.caminho(key),
         media_type=media_type,

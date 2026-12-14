@@ -33,6 +33,14 @@ check(bruto.ler(man) == b"PA-original", "o bruto e o arquivo como veio")
 check(datasus.tem_bruto("datasus_sih", R, ["PA"]) and not datasus.tem_bruto("datasus_sih", R, ["PA", "AM"]),
       "reprocessavel so se TODAS as UFs da coleta tem bruto")
 
+# muitas coletas conferidas: os manifestos sao lidos uma vez so
+leituras, original = [], bruto.manifestos
+bruto.manifestos = lambda slug: leituras.append(1) or original(slug)
+indice = datasus.indice_bruto("datasus_sih")
+achou = [datasus.tem_bruto("datasus_sih", {"ano": 2024, "mes": m}, ["PA"], indice) for m in range(1, 13)]
+check(achou == [True] + [False] * 11 and len(leituras) == 1, f"com o indice, 12 coletas = 1 leitura dos manifestos ({len(leituras)})")
+bruto.manifestos = original
+
 list(datasus.linhas("datasus_sih", R, ["PA"]))
 check(baixados == ["RDPA2401.dbc"], "recoletar sem mudanca no FTP usa o bruto (nao baixa de novo)")
 info["RDPA2401.dbc"] = (11, "20240601000000")

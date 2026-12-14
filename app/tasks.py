@@ -189,6 +189,8 @@ def _fecha_documento(session, documento_id: uuid.UUID, job_id: uuid.UUID | None,
     values.setdefault("proxima_tentativa", None)  # fechou: nao esta mais esperando nova tentativa
     if values.get("status_download") in (DownloadStatus.SUCCESS, DownloadStatus.SEM_DADOS):
         values.setdefault("erro", None)  # deu certo: apaga o motivo de uma falha antiga
+    if values.get("status_download") == DownloadStatus.SUCCESS and "downloaded_at" in values:
+        values.setdefault("alterado_em", values["downloaded_at"])  # quem sabe que nada mudou passa o antigo
     session.execute(update(Documento).where(Documento.id == documento_id).values(**values))
     if anterior == DownloadStatus.PENDING:
         finish_task_unit(session, job_id)  # faz o commit
@@ -1924,6 +1926,7 @@ def fetch_dataset_mes(self, payload: dict):
             _conclui_se_drenou(s, job_id)
             return  # reentrega de task ja concluida: pendencia ja descontada
         hash_anterior, caminho_anterior = doc.hash_sha256, doc.minio_path
+        alterado_anterior = doc.alterado_em or doc.downloaded_at
 
     def _mark(status: DownloadStatus):
         with SessionLocal() as s:
@@ -1962,6 +1965,7 @@ def fetch_dataset_mes(self, payload: dict):
         )
         if hash_anterior == digest and caminho_anterior == path:
             # re-coleta (force) com conteudo igual: o arquivo ja esta la
+            fechar["alterado_em"] = alterado_anterior or fechar["downloaded_at"]
             with SessionLocal() as s:
                 _fecha_documento(s, documento_id, job_id, hash_sha256=digest, **fechar)
             log.info("%s %s sem mudancas desde a ultima coleta", dataset, rotulo)
@@ -2385,6 +2389,7 @@ def coletas_reprocessaveis(session, slug: str) -> tuple[list, int]:
         )
     ).scalars().all()
     itens, sem = [], 0
+    indice = datasus.indice_bruto(slug)
     for doc in docs:
         t = _tarefa_para(doc)
         if t is None:
@@ -2392,7 +2397,7 @@ def coletas_reprocessaveis(session, slug: str) -> tuple[list, int]:
             continue
         payload = t[1]
         siglas = payload["orgao"].split("+") if payload.get("orgao") else None
-        if datasus.tem_bruto(slug, payload["recorte"], siglas):
+        if datasus.tem_bruto(slug, payload["recorte"], siglas, indice):
             itens.append((doc, {**payload, "reprocessar": True}))
         else:
             sem += 1

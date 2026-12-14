@@ -32,7 +32,8 @@ _ADDITIVE_COLUMNS = {
     "coleta_fila": [("prioridade", "BOOLEAN NOT NULL DEFAULT FALSE")],
     "documento": [("downloaded_at", "TIMESTAMP WITH TIME ZONE"), ("erro", "TEXT"),
                   ("notificado_em", "TIMESTAMP WITH TIME ZONE"),
-                  ("proxima_tentativa", "TIMESTAMP WITH TIME ZONE")],
+                  ("proxima_tentativa", "TIMESTAMP WITH TIME ZONE"),
+                  ("alterado_em", "TIMESTAMP WITH TIME ZONE")],
 }
 
 

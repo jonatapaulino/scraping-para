@@ -107,6 +107,8 @@ class Documento(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     downloaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # quando o CONTEUDO mudou pela ultima vez (recoletar sem mudanca nao altera) — usado pela exportacao
+    alterado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # motivo da falha, em portugues, para o painel ("Link quebrado (HTTP 404)"...)
     erro: Mapped[str | None] = mapped_column(Text, nullable=True)
     # quando entrou num e-mail de aviso (None = ainda nao avisado)
