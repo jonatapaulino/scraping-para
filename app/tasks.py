@@ -1110,7 +1110,11 @@ def download_document(self, payload: dict):
                 return
             raise
         if bruto:
-            if size == 0 or first.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+            # `first` tem so 5 bytes: para reconhecer uma pagina de erro, le o comeco do arquivo
+            tmp.seek(0)
+            comeco = tmp.read(512).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+            tmp.seek(0)
+            if size == 0 or comeco.startswith((b"<!doctype html", b"<html")):
                 with SessionLocal() as s:
                     _fecha_documento(
                         s, documento_id, job_id,
