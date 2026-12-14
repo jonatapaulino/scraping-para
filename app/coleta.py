@@ -34,6 +34,7 @@ import re
 import shutil
 import socket
 import time
+from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Iterator, Literal
 from urllib.parse import quote, unquote, urljoin, urlparse
@@ -483,6 +484,26 @@ def listar_ftp(cfg: ColetaConfig) -> list[dict]:
                     achados[u] = {"nome": _nome_legivel(nome), "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
                                   "url": u, "tamanho": tam}
     return list(achados.values())[:MAX_ARQUIVOS_PASTA]
+
+
+def cabecalho_ftp(url: str) -> tuple[int | None, datetime | None]:
+    """Tamanho (SIZE) e data de modificacao (MDTM, em UTC) de um arquivo no FTP, sem baixar."""
+    host, porta, caminho = _partes_ftp(url)
+    try:
+        f = _conectar_ftp(host, porta)
+        try:
+            f.voidcmd("TYPE I")
+            tam = f.size(caminho)
+            try:
+                quando = f.voidcmd(f"MDTM {caminho}").split()[1][:14]
+                mod = datetime.strptime(quando, "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+            except (ftplib.error_perm, IndexError, ValueError):
+                mod = None
+        finally:
+            f.close()
+    except (*ftplib.all_errors, ValueError):
+        return None, None
+    return tam, mod
 
 
 def baixar_ftp(url: str, tmp, sha) -> tuple[int, bytes]:

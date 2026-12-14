@@ -587,10 +587,18 @@ def _minio_path_antigo(sigla: str, url: str) -> str:
 
 def _cabecalho_remoto(url: str) -> tuple[int | None, datetime | None]:
     """Tamanho e data de modificacao informados pelo site, SEM baixar o arquivo
-    (requisicao HEAD). (None, None) se o site nao informa ou recusa HEAD."""
+    (requisicao HEAD; no FTP, SIZE e MDTM). (None, None) se o site nao informa ou recusa."""
+    if url.lower().startswith("ftp://"):
+        return coleta.cabecalho_ftp(url)
     try:
         with http_client.new_client(url, timeout=15) as c:
-            resp = c.head(url)
+            # sem compressao: senao o tamanho informado e o do pacote, e nao o do arquivo
+            sem_compressao = {"Accept-Encoding": "identity"}
+            resp = c.head(url, headers=sem_compressao)
+            if resp.status_code in (403, 405, 501):
+                # ha site (gov.br) que recusa HEAD mas entrega o arquivo: abre o pedido normal e le so o cabecalho
+                with c.stream("GET", url, headers=sem_compressao) as resp:
+                    pass
         if resp.status_code >= 400:
             return None, None
         tam = resp.headers.get("content-length")
@@ -1115,6 +1123,7 @@ def download_document(self, payload: dict):
             else None
         )
         tam_anterior, baixado_em = doc.tamanho_bytes, doc.downloaded_at
+        hash_anterior, alterado_anterior = doc.hash_sha256, doc.alterado_em or doc.downloaded_at
 
     # ---- atalhos: nao baixa de novo o que ja esta guardado ----
     if _ja_guardado(
@@ -1226,10 +1235,12 @@ def download_document(self, payload: dict):
             _TIPOS.get(os.path.splitext(path)[1].lower(), "application/pdf"),
         )
 
+        sem_mudanca = {"alterado_em": alterado_anterior} if caminho_proprio and hash_anterior == digest else {}
         with SessionLocal() as s:
             try:
                 _fecha_documento(
                     s, documento_id, job_id,
+                    **sem_mudanca,
                     hash_sha256=digest if guarda_hash else None,
                     minio_path=path,
                     tamanho_bytes=size,
@@ -2097,6 +2108,28 @@ def start_coleta_job(session, secretaria) -> ScrapingJob:
     return job
 
 
+def _arquivos_mudados(secretaria_id: uuid.UUID, urls: list[str]) -> set[str]:
+    """Dos enderecos que ja temos, quais precisam ser baixados de novo: o site informa outro tamanho ou uma
+    data posterior ao nosso download (o arquivo foi atualizado sem mudar de nome), ou a ultima tentativa de
+    atualizar falhou. Site que nao informa nada fica como esta."""
+    with SessionLocal() as s:
+        docs = s.execute(
+            select(Documento.url_origem, Documento.status_download, Documento.tamanho_bytes, Documento.downloaded_at)
+            .where(Documento.secretaria_id == secretaria_id, Documento.url_origem.in_(urls),
+                   Documento.minio_path.is_not(None),
+                   Documento.status_download.in_((DownloadStatus.SUCCESS, DownloadStatus.FAILED)))
+        ).all()
+    mudados = set()
+    for url, situacao, tamanho, baixado_em in docs:
+        if situacao == DownloadStatus.FAILED:
+            mudados.add(url)
+            continue
+        tam, mod = _cabecalho_remoto(url)
+        if (tam is not None and tamanho and tam != tamanho) or (mod is not None and baixado_em and mod > baixado_em):
+            mudados.add(url)
+    return mudados
+
+
 def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str, cfg) -> None:
     """Modo 'arquivos' de uma fonte de coleta: le a lista (JSON, paginada) e poe cada
     arquivo citado (Drive / planilha do Google / arquivo do proprio portal) na fila de
@@ -2124,10 +2157,12 @@ def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str,
             finish_task_unit(s, job_id)
         return
 
+    urls = [normalize_url(u) for u in urls]
+    # so nas fontes de arquivos: no modo 'arquivos' (Drive) o cabecalho nao e confiavel
+    mudados = _arquivos_mudados(secretaria_id, urls) if cfg.modo == "pasta" else set()
     novos, ja = [], 0
     with SessionLocal() as s:
         for u in urls:
-            u = normalize_url(u)
             doc_id = s.execute(
                 pg_insert(Documento)
                 .values(secretaria_id=secretaria_id, job_id=job_id, url_origem=u,
@@ -2135,6 +2170,14 @@ def _coleta_de_arquivos(job_id: uuid.UUID, secretaria_id: uuid.UUID, sigla: str,
                 .on_conflict_do_nothing(index_elements=["url_origem"])
                 .returning(Documento.id)
             ).scalar_one_or_none()
+            if doc_id is None and u in mudados:
+                # volta para a fila no mesmo registro (e no mesmo caminho)
+                doc_id = s.execute(
+                    update(Documento)
+                    .where(Documento.url_origem == u, Documento.job_id != job_id)
+                    .values(status_download=DownloadStatus.PENDING, job_id=job_id)
+                    .returning(Documento.id)
+                ).scalar_one_or_none()
             if doc_id is None:
                 if _de_outra_tarefa(s, u, job_id):
                     ja += 1
