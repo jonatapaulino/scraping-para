@@ -81,4 +81,14 @@ tmp = io.BytesIO()
 _s, _f, trunc, _h = tasks._stream_https_se_preciso(_CliHtml(http_ok=True), "https://x.pa.gov.br/e.zip", tmp)
 check(trunc, "pagina HTML continua recusada")
 
+# fonte 'pasta': CSV e outros formatos sao guardados inteiros (a CAPAG publica CSV)
+class _CliCsv(_Cli):
+    def stream(self, m, u):
+        return _Resp(b"UF;Nota\nPA;B\n")
+
+
+tmp = io.BytesIO()
+size, first, trunc, _h = tasks._stream_https_se_preciso(_CliCsv(http_ok=True), "https://x.gov.br/a.csv", tmp, True)
+check(not trunc and tmp.getvalue() == b"UF;Nota\nPA;B\n" and size == len(tmp.getvalue()), "CSV de fonte 'pasta' baixado inteiro")
+
 raise SystemExit(1 if falhas else 0)

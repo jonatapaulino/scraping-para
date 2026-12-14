@@ -26,6 +26,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import logging
 import math
 import re
 import socket
@@ -34,10 +35,14 @@ from functools import lru_cache
 from typing import Iterator, Literal
 from urllib.parse import quote, unquote, urljoin, urlparse
 
+import httpx
 from bs4 import BeautifulSoup
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import config, http_client
+
+
+log = logging.getLogger(__name__)
 
 
 class ColetaConfig(BaseModel):
@@ -321,7 +326,7 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
         if cfg.renderizar:
             html, base = http_client.render(pagina), pagina
         else:
-            with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+            with http_client.new_client(pagina, event_hooks={"request": [_checa_requisicao]}) as c:
                 c.headers.update(_cabecalhos(cfg))
                 resp = c.get(pagina)
                 resp.raise_for_status()
@@ -363,7 +368,9 @@ def _partes_ftp(url: str) -> tuple[str, int, str]:
 def _conectar_ftp(host: str, porta: int) -> ftplib.FTP:
     """FTP anonimo (so leitura). Endereco interno e barrado como em qualquer outra coleta."""
     checa_destino(f"ftp://{host}")
-    f = ftplib.FTP(timeout=60)
+    # latin-1 le qualquer byte e devolve o mesmo byte no comando: servidor antigo com acento no
+    # nome (ftp.mtps.gov.br) derrubava a listagem lida como UTF-8
+    f = ftplib.FTP(timeout=60, encoding="latin-1")
     f.connect(host, porta)
     f.login()
     f.set_pasv(True)
@@ -389,6 +396,14 @@ def _entradas_ftp(f: ftplib.FTP, caminho: str) -> list[tuple[str, bool, int | No
         if len(partes) == 9 and partes[0][:1] in "-d":  # atalhos (l) ficam de fora: podem apontar para qualquer lugar
             out.append((partes[8], partes[0][0] == "d", int(partes[4]) if partes[4].isdigit() else None))
     return [e for e in out if e[0] not in (".", "..")]
+
+
+def _nome_legivel(nome: str) -> str:
+    """Nome vindo do FTP (lido como latin-1) para mostrar: desfaz a troca quando o servidor usa UTF-8."""
+    try:
+        return nome.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return nome
 
 
 def listar_ftp(cfg: ColetaConfig) -> list[dict]:
@@ -419,7 +434,7 @@ def listar_ftp(cfg: ColetaConfig) -> list[dict]:
                     fila.append(pasta + nome + "/")
                 elif filtro is None or filtro.search(nome):
                     u = base + quote(pasta + nome)
-                    achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
+                    achados[u] = {"nome": _nome_legivel(nome), "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
                                   "url": u, "tamanho": tam}
     return list(achados.values())[:MAX_ARQUIVOS_PASTA]
 
@@ -460,7 +475,7 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
     checa_destino(url)
     if cfg.modo == "tabela_html" and cfg.renderizar:
         return linhas_tabela(http_client.render(url), cfg.caminho, url)
-    with http_client.new_client(event_hooks={"request": [_checa_requisicao]}) as c:
+    with http_client.new_client(url, event_hooks={"request": [_checa_requisicao]}) as c:
         c.headers.update(_cabecalhos(cfg))
         resp = c.get(url)
         resp.raise_for_status()
@@ -471,12 +486,36 @@ def _pagina(cfg: ColetaConfig, url: str) -> list[dict]:
         return linhas_tabela(resp.text, cfg.caminho, str(resp.url))
 
 
+ESPERAS_PAGINA = (5, 20, 60)  # segundos entre as novas tentativas de uma pagina
+
+
+def _pagina_insistindo(cfg: ColetaConfig, url: str) -> list[dict]:
+    """Numa coleta de centenas de paginas, uma falha passageira (site lento, erro 5xx, resposta
+    cortada) jogava fora tudo o que ja tinha vindo: insiste so naquela pagina antes de desistir."""
+    for espera in ESPERAS_PAGINA:
+        try:
+            return _pagina(cfg, url)
+        except (httpx.TransportError, json.JSONDecodeError):
+            pass
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code < 500 and code not in (408, 429):
+                raise
+        log.warning("Pagina falhou, nova tentativa em %ss: %s", espera, url)
+        time.sleep(espera)
+    return _pagina(cfg, url)
+
+
 def buscar_linhas(cfg: ColetaConfig, max_paginas: int | None = None, pausa: float = 0) -> Iterator[dict]:
     paginado = "{page}" in cfg.url or "{offset}" in cfg.url
     n = min(cfg.max_paginas, max_paginas or cfg.max_paginas) if paginado else 1
     anterior = None
     for i in range(n):
-        linhas = _pagina(cfg, cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo)))
+        url = cfg.url.replace("{page}", str(cfg.pagina_inicial + i)).replace("{offset}", str(i * cfg.passo))
+        # so insiste na coleta paginada de verdade; na previa (max_paginas informado) o erro volta na hora
+        linhas = _pagina_insistindo(cfg, url) if paginado and max_paginas is None else _pagina(cfg, url)
+        if paginado and i and i % 50 == 0:
+            log.info("Coleta paginada: %d de ate %d paginas", i, n)
         if not linhas:
             break
         assinatura = hashlib.sha1(

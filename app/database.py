@@ -23,6 +23,7 @@ _ADDITIVE_COLUMNS = {
         ("agendada", "BOOLEAN DEFAULT FALSE"),
         ("agenda_hora", "VARCHAR(5) DEFAULT '06:00'"),
         ("agendada_em", "TIMESTAMP WITH TIME ZONE"),
+        ("agenda_frequencia", "VARCHAR(8) DEFAULT 'diaria'"),
     ],
     "scraping_job": [
         ("tipo", "VARCHAR(32) DEFAULT 'crawl'"),

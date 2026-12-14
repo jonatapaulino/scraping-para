@@ -300,6 +300,22 @@ def motivo_legivel(exc: BaseException) -> str:
     return f"{exc.__class__.__name__}: {str(exc)[:200]}"
 
 
+def _registra_coleta_morta(s, job_id: uuid.UUID, exc: BaseException) -> None:
+    """Coleta de fonte que esgotou as tentativas: fica registrada como falha, com o motivo. Sem isso a
+    tarefa aparecia como concluida e sem arquivo nenhum."""
+    job = s.get(ScrapingJob, job_id)
+    sec = s.get(Secretaria, job.secretaria_id) if job else None
+    if sec is None:
+        return
+    s.execute(
+        pg_insert(Documento)
+        .values(secretaria_id=sec.id, job_id=job_id, url_origem=f"coleta://{sec.sigla}/{job_id}",
+                status_download=DownloadStatus.FAILED,
+                erro=f"Falhou depois de várias tentativas: {motivo_legivel(exc)} ({type(exc).__name__}: {exc})"[:500])
+        .on_conflict_do_nothing(index_elements=["url_origem"])
+    )
+
+
 class DeadLetterTask(Task):
     """Ao esgotar os retries, publica o payload na DLX para analise manual."""
 
@@ -360,6 +376,8 @@ class DeadLetterTask(Task):
                         erro=f"Falhou depois de várias tentativas: {motivo_legivel(exc)}",
                     )
                 elif job_id:
+                    if self.name.endswith(".coletar_fonte"):
+                        _registra_coleta_morta(s, uuid.UUID(job_id), exc)
                     finish_task_unit(s, job_id)  # unidade de pagina (sem documento)
         except Exception:
             log.exception("Falha ao fechar unidade morta (job=%s doc=%s)", job_id, doc_id)
@@ -781,8 +799,9 @@ def _fetch_bruto(dataset: str, spec, job_id: uuid.UUID, documento_id: uuid.UUID,
     log.info("%s %s: %d baixado(s), %d ja estavam, %d falha(s)", dataset, rotulo, novos, pulados, len(falhas))
 
 
-def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes, bool]:
-    """Baixa `url` em tmp. Devolve (tamanho, primeiros bytes, magic_truncado)."""
+def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha, qualquer: bool = False) -> tuple[int, bytes, bool]:
+    """Baixa `url` em tmp. Devolve (tamanho, primeiros bytes, magic_truncado). Sem `qualquer`, para
+    logo no comeco o que nao e PDF/ZIP/RAR; fontes 'pasta' guardam o arquivo como vier (CSV, DBC...)."""
     size = 0
     first = b""
     truncated = False
@@ -791,7 +810,7 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
         for chunk in resp.iter_bytes(256 * 1024):
             if len(first) < len(PDF_MAGIC):
                 first += chunk[: len(PDF_MAGIC) - len(first)]
-                if len(first) >= len(PDF_MAGIC) and not (
+                if not qualquer and len(first) >= len(PDF_MAGIC) and not (
                     first == PDF_MAGIC or first.startswith(ZIP_MAGIC) or first.startswith(RAR_MAGIC[:5])
                 ):
                     truncated = True
@@ -802,7 +821,7 @@ def _stream_to_tmp(client: httpx.Client, url: str, tmp, sha) -> tuple[int, bytes
     return size, first, truncated
 
 
-def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
+def _stream_https_se_preciso(client: httpx.Client, url: str, tmp, qualquer: bool = False):
     """Como _stream_to_tmp, mas se o http:// nao conecta (timeout/erro de conexao)
     tenta o mesmo endereco em https:// — ha sites (ex.: saude.pa.gov.br) que so
     respondem em https. Devolve (tamanho, primeiros bytes, magic_truncado, sha)."""
@@ -815,7 +834,7 @@ def _stream_https_se_preciso(client: httpx.Client, url: str, tmp):
         tmp.seek(0)
         tmp.truncate(0)
         try:
-            res = (*_stream_to_tmp(client, alvo, tmp, sha), sha)
+            res = (*_stream_to_tmp(client, alvo, tmp, sha, qualquer), sha)
             if i > 0:
                 http_client.HOSTS_SO_HTTPS.add(http_client._host(url))
             return res
@@ -1073,12 +1092,12 @@ def download_document(self, payload: dict):
     truncated_magic = False
     with tempfile.SpooledTemporaryFile(max_size=SPOOL_MAX_BYTES) as tmp:
         try:
-            with http_client.new_client() as c:
+            with http_client.new_client(url) as c:
                 try:
                     if bruto and url.lower().startswith("ftp://"):
                         size, first = coleta.baixar_ftp(url, tmp, sha)
                     else:
-                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp)
+                        size, first, truncated_magic, sha = _stream_https_se_preciso(c, url, tmp, bruto)
                 except httpx.HTTPStatusError as exc:
                     code = exc.response.status_code
                     alt = _fallback_url(url, base_url) if 400 <= code < 500 else None
@@ -1088,7 +1107,7 @@ def download_document(self, payload: dict):
                     tmp.seek(0)
                     tmp.truncate(0)
                     sha = hashlib.sha256()
-                    size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha)
+                    size, first, truncated_magic = _stream_to_tmp(c, alt, tmp, sha, bruto)
         except ftplib.error_perm as exc:  # FTP: arquivo nao existe ou sem permissao
             with SessionLocal() as s:
                 _fecha_documento(
@@ -1109,7 +1128,11 @@ def download_document(self, payload: dict):
                 return
             raise
         if bruto:
-            if size == 0 or first.lstrip().lower().startswith((b"<!doctype html", b"<html")):
+            # `first` tem so 5 bytes: para reconhecer uma pagina de erro, le o comeco do arquivo
+            tmp.seek(0)
+            comeco = tmp.read(512).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+            tmp.seek(0)
+            if size == 0 or comeco.startswith((b"<!doctype html", b"<html")):
                 with SessionLocal() as s:
                     _fecha_documento(
                         s, documento_id, job_id,
@@ -1252,6 +1275,13 @@ def _slot_agenda(agora_utc: datetime, hora: str) -> datetime:
     return local.replace(hour=h, minute=m, second=0, microsecond=0) - off
 
 
+def _inicio_do_mes(momento_utc: datetime) -> datetime:
+    """Meia-noite do dia 1 (fuso configurado) do mes de `momento_utc`, em UTC."""
+    off = timedelta(hours=config.AGENDA_UTC_OFFSET_HORAS)
+    local = momento_utc + off
+    return local.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - off
+
+
 @celery.task
 def dispatch_agendadas(agora: str | None = None):
     """Beat (a cada 5 min): dispara as fontes que o usuario agendou no painel.
@@ -1282,8 +1312,10 @@ def dispatch_agendadas(agora: str | None = None):
                 if sec.sigla == "IOEPA"
                 else ScrapingJob.secretaria_id == sec.id
             )
+            # mensal: basta ter rodado (a mao ou pela agenda) neste mes para so voltar no proximo
+            desde = _inicio_do_mes(slot) if sec.agenda_frequencia == "mensal" else slot
             ja_rodou = s.execute(
-                select(func.count(ScrapingJob.id)).where(filtro_job, ScrapingJob.started_at >= slot)
+                select(func.count(ScrapingJob.id)).where(filtro_job, ScrapingJob.started_at >= desde)
             ).scalar_one()
             if ja_rodou:
                 continue
