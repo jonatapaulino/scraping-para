@@ -2,7 +2,7 @@
 
 Le os arquivos brutos pela API do sistema (nada e alterado la) e grava em silver/saida/:
   municipio.csv              chave territorial dos 144 municipios do Para
-  populacao.csv              denominador populacional (IBGE, estimativas)
+  populacao.csv              denominador populacional (IBGE: estimativas, contagem de 2007 e Censos)
   mortalidade_infantil.csv   SAU01: obitos de menores de 1 ano e nascidos vivos, por municipio de residencia
   pessoal_rcl.csv            FIS02: despesa total com pessoal (Executivo) e receita corrente liquida
   manifest.json              de onde cada tabela veio, unidades e periodo
@@ -13,6 +13,7 @@ Uso:  python silver/gerar.py            (painel aberto em http://localhost:8000)
 So usa a biblioteca padrao."""
 
 import csv
+import importlib.util
 import json
 import os
 import sys
@@ -25,6 +26,7 @@ API = os.getenv("SILVER_API", "http://localhost:8000").rstrip("/")
 SAIDA = Path(__file__).resolve().parent / "saida"
 COD_UF, UF = "15", "PA"
 ANOS = range(2010, 2025)  # SIM e SINASC finais
+PRELIMINARES = (2025, 2026)  # ainda em .dbc e incompletos
 CHAVE = ["cod_ibge_7", "cod_ibge_6", "uf_sigla", "cod_uf"]
 SEM_VALOR = {"", "-", "..", "...", "X"}  # simbolos do SIDRA para "nao ha dado"
 FAIXAS = ("neonatal_precoce", "neonatal_tardio", "pos_neonatal")
@@ -42,7 +44,7 @@ def municipios(linhas) -> list[dict]:
     return sorted(({**chave(x["id"]), "nome_municipio": x["nome"]} for x in linhas), key=lambda x: x["cod_ibge_7"])
 
 
-def populacao(linhas) -> list[dict]:
+def populacao(linhas, tipo: str = "estimativa") -> list[dict]:
     """SIDRA 6579. A primeira linha da resposta e o rotulo das colunas e fica de fora."""
     saida = []
     for x in linhas:
@@ -50,7 +52,7 @@ def populacao(linhas) -> list[dict]:
         if len(cod) != 7 or not cod.startswith(COD_UF):
             continue
         valor = (x.get("V") or "").strip()
-        saida.append({**chave(cod), "ano": int(x["D3C"]), "periodicidade": "anual",
+        saida.append({**chave(cod), "ano": int(x["D3C"]), "periodicidade": "anual", "tipo": tipo,
                       "populacao": "" if valor in SEM_VALOR else int(valor)})
     return sorted(saida, key=lambda x: (x["cod_ibge_7"], x["ano"]))
 
@@ -92,12 +94,12 @@ def conta_nascidos(linhas) -> dict:
     return total
 
 
-def mortalidade(muns, ano: int, obitos: dict, nascidos: dict) -> list[dict]:
+def mortalidade(muns, ano: int, obitos: dict, nascidos: dict, situacao: str = "final") -> list[dict]:
     saida = []
     for m in muns:
         cod6 = m["cod_ibge_6"]
         nasc = nascidos.get(cod6)
-        linha = {**{k: m[k] for k in CHAVE}, "ano": ano, "periodicidade": "anual"}
+        linha = {**{k: m[k] for k in CHAVE}, "ano": ano, "periodicidade": "anual", "situacao": situacao}
         if nasc is None:  # nenhum registro no ano: nao ha dado (nao e zero)
             linha.update({"obitos_menores_1ano": "", **{f"obitos_{f}": "" for f in FAIXAS}, "nascidos_vivos": ""})
         else:
@@ -141,14 +143,30 @@ def arquivos(fonte: str) -> list[dict]:
             return itens
 
 
+def _leitor_dbc():
+    """app/dbc.py do repositorio, ou uma copia ao lado deste arquivo (ao rodar fora dele)."""
+    aqui = Path(__file__).resolve().parent
+    for pasta in (aqui, aqui.parent / "app"):
+        if (pasta / "dbc.py").exists():
+            spec = importlib.util.spec_from_file_location("leitor_dbc", pasta / "dbc.py")
+            modulo = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(modulo)
+            return modulo
+    raise SystemExit("Falta o dbc.py (copie app/dbc.py para junto deste arquivo)")
+
+
 def ler(item: dict):
-    """Baixa o arquivo bruto para saida/raw/ (intacto) e devolve as linhas do CSV."""
+    """Baixa o arquivo bruto para saida/raw/ (intacto) e devolve as linhas (CSV ou .dbc)."""
     destino = SAIDA / "raw" / item["fonte"] / item["arquivo"]
     if not destino.exists() or destino.stat().st_size != item["bytes"]:
         destino.parent.mkdir(parents=True, exist_ok=True)
         with _abre(f"/api/v1/documents/{item['id']}/file") as r, open(destino, "wb") as f:
             while parte := r.read(1 << 20):
                 f.write(parte)
+    if destino.suffix.lower() == ".dbc":
+        dbc = _leitor_dbc()
+        yield from dbc.linhas_dbf(dbc.dbc_para_dbf(destino.read_bytes()))
+        return
     with open(destino, encoding="utf-8-sig", newline="") as f:
         yield from csv.DictReader(f)
 
@@ -179,8 +197,12 @@ def main() -> None:
 
     muns = municipios(ultimo("IBGE-MUNICIPIOS"))
     grava("municipio.csv", muns)
-    grava("populacao.csv", populacao(ultimo("IBGE-POP")))
-    grava("pessoal_rcl.csv", pessoal_rcl(ultimo("SICONFI-RGF")))
+    pop = populacao(ultimo("IBGE-POP"))
+    for fonte, tipo in (("IBGE-POP-2007", "contagem"), ("IBGE-CENSO-2010", "censo"), ("IBGE-CENSO-2022", "censo")):
+        pop += populacao(ultimo(fonte), tipo)
+    grava("populacao.csv", sorted(pop, key=lambda x: (x["cod_ibge_7"], x["ano"])))
+    fiscais = ("SICONFI-RGF-Q1", "SICONFI-RGF-Q2", "SICONFI-RGF")
+    grava("pessoal_rcl.csv", pessoal_rcl([x for f in fiscais for x in ultimo(f)]))
 
     finais = {f: {x["periodo"]: x for x in arquivos(f) if x["orgao"] == UF} for f in ("datasus_sim", "datasus_sinasc")}
     linhas, sem_municipio = [], {}
@@ -196,7 +218,18 @@ def main() -> None:
         fora = sum(sum(v.values()) for k, v in obitos.items() if k.startswith(COD_UF) and k not in conhecidos)
         if fora:
             sem_municipio[ano] = fora
-    grava("mortalidade_infantil.csv", linhas)
+
+    previas = {"SIM-PRELIM": arquivos("SIM-PRELIM"), "SINASC-PRELIM": arquivos("SINASC-PRELIM")}
+    for ano in PRELIMINARES:
+        sim, sinasc = (next((x for x in previas[f] if x["arquivo"].upper().startswith(f"{pre}{UF}{ano}")), None)
+                       for f, pre in (("SIM-PRELIM", "DO"), ("SINASC-PRELIM", "DN")))
+        if not sim or not sinasc:
+            print(f"{ano}: sem arquivo preliminar no servidor")
+            continue
+        usados.setdefault("SIM-PRELIM", []).append(sim)
+        usados.setdefault("SINASC-PRELIM", []).append(sinasc)
+        linhas += mortalidade(muns, ano, conta_obitos(ler(sim)), conta_nascidos(ler(sinasc)), "preliminar")
+    grava("mortalidade_infantil.csv", sorted(linhas, key=lambda x: (x["cod_ibge_7"], x["ano"])))
 
     def tabela(fontes, colunas, **extra):
         return {"fontes": [{"fonte": f, "arquivo": i["arquivo"], "sha256": i["sha256"],
@@ -208,14 +241,19 @@ def main() -> None:
         "observacao": "Somente dados harmonizados; nenhuma taxa calculada. Celula vazia = sem dado.",
         "tabelas": {
             "municipio.csv": tabela(["IBGE-MUNICIPIOS"], {}),
-            "populacao.csv": tabela(["IBGE-POP"], {"populacao": "pessoas"},
-                                    atencao="Estimativas do IBGE: anos de Censo (2007, 2010, 2022, 2023) nao tem linha."),
-            "pessoal_rcl.csv": tabela(["SICONFI-RGF"], {"despesa_total_pessoal": "R$",
+            "populacao.csv": tabela(["IBGE-POP", "IBGE-POP-2007", "IBGE-CENSO-2010", "IBGE-CENSO-2022"],
+                                    {"populacao": "pessoas"},
+                                    atencao="A coluna 'tipo' diz se e estimativa, contagem ou censo. 2023 nao foi "
+                                            "publicado pelo IBGE."),
+            "pessoal_rcl.csv": tabela(list(fiscais), {"despesa_total_pessoal": "R$",
                                                         "receita_corrente_liquida_ajustada": "R$"},
-                                      atencao="So o 3o quadrimestre (valores de 12 meses); nivel estadual."),
+                                      atencao="Cada linha soma os 12 meses ate o fim do quadrimestre: nao some "
+                                              "as linhas. Nivel estadual, poder Executivo."),
             "mortalidade_infantil.csv": tabela(
-                ["datasus_sim", "datasus_sinasc"], {"obitos_*": "obitos", "nascidos_vivos": "nascidos vivos"},
-                periodo=[ANOS.start, ANOS.stop - 1],
+                [f for f in ("datasus_sim", "datasus_sinasc", "SIM-PRELIM", "SINASC-PRELIM") if f in usados],
+                {"obitos_*": "obitos", "nascidos_vivos": "nascidos vivos"},
+                periodo=[ANOS.start, max(x["ano"] for x in linhas)],
+                atencao="situacao='preliminar': dados ainda incompletos, sobretudo no ano corrente.",
                 recorte="municipio de residencia; obitos fetais fora",
                 obitos_sem_municipio_identificado=sem_municipio),
         },

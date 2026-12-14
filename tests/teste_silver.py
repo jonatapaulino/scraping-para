@@ -30,6 +30,8 @@ check(linhas[1]["nascidos_vivos"] == "" and linhas[1]["obitos_menores_1ano"] == 
 pop = g.populacao([{"D1C": "Município (Código)", "V": "Valor"},
                    {"D1C": "1500107", "D3C": "2020", "V": "100"}, {"D1C": "1500107", "D3C": "2021", "V": "..."}])
 check([x["populacao"] for x in pop] == [100, ""], "simbolo do IBGE vira vazio")
+check(g.populacao([{"D1C": "1500107", "D3C": "2022", "V": "5"}], "censo")[0]["tipo"] == "censo", "marca o censo")
+check(g._leitor_dbc().dbc_para_dbf and linhas[0]["situacao"] == "final", "leitor de dbc e situacao")
 rgf = [{"exercicio": "2025", "periodo": "3", "anexo": "RGF-Anexo 01", "coluna": c, "cod_conta": k, "valor": v}
        for k, c, v in (("DespesaComPessoalTotal", "Valor", "17"), ("DespesaComPessoalTotal", "% sobre a RCL Ajustada", "38"),
                        ("ReceitaCorrenteLiquidaAjustada", "Valor", "44"))]
