@@ -1188,6 +1188,29 @@ async function loadCatalogo() {
     : "Nada guardado ainda.";
 }
 
+// as duas listas da Saude sao paginadas; os dados ficam guardados para trocar de pagina sem consultar de novo
+let saudeDados = { fontes: [], ocorrencias: [] };
+
+function desenhaSaudeFontes() {
+  // com problema primeiro: aparece na 1a pagina
+  const fontes = [...saudeDados.fontes].sort((a, b) => Number(a.ok) - Number(b.ok));
+  $("saude-tbody").innerHTML = fontes.length
+    ? fatia("saude-fontes", fontes, 12, $("saude-tbody").closest(".tabela-rolavel"), desenhaSaudeFontes)
+        .map((f) => `<tr><td>${esc(f.nome)}</td><td>${f.ok ? '<span class="badge SUCCESS">ok</span>' : '<span class="badge FAILED">com problema</span>'}</td>` +
+          `<td>${esc(f.detalhe || "")}</td><td class="nowrap">${fmtHora(f.testada_em)}</td><td class="nowrap">${fmtHora(f.desde)}</td></tr>`).join("")
+    : '<tr><td colspan="5" class="empty">nenhum teste feito ainda</td></tr>';
+}
+
+function desenhaOcorrencias() {
+  const itens = saudeDados.ocorrencias;
+  const pagina = fatia("saude-ocorrencias", itens, 10, $("saude-lista"), desenhaOcorrencias);
+  $("saude-lista").innerHTML = itens.length
+    ? pagina.map((o) => `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(o.titulo)}</b></span>` +
+        `<span class="nowrap hint">${esc(TIPO_OCORRENCIA[o.tipo] || o.tipo)} · ${fmtHora(o.quando)}</span></div>` +
+        (o.detalhe ? `<div class="hint" style="white-space:pre-line">${esc(o.detalhe)}</div>` : "") + `</div>`).join("")
+    : '<p class="empty">Nenhuma ocorrência — nada estranho foi percebido.</p>';
+}
+
 async function loadSaude() {
   try {
     const d = await api("/saude");
@@ -1196,18 +1219,12 @@ async function loadSaude() {
       ? "Ainda não há teste: clique em “Testar agora” (ou espere o de domingo)."
       : `${nFontes} fonte(s) testada(s)` + (d.com_problema ? ` — ${d.com_problema} com problema` : " — todas respondem") +
         (d.ultimo_teste ? `. Último teste: ${fmtHora(d.ultimo_teste)}.` : "");
-    $("saude-tbody").innerHTML = nFontes
-      ? d.fontes.map((f) => `<tr><td>${esc(f.nome)}</td><td>${f.ok ? '<span class="badge SUCCESS">ok</span>' : '<span class="badge FAILED">com problema</span>'}</td>` +
-          `<td>${esc(f.detalhe || "")}</td><td class="nowrap">${fmtHora(f.testada_em)}</td><td class="nowrap">${fmtHora(f.desde)}</td></tr>`).join("")
-      : '<tr><td colspan="5" class="empty">nenhum teste feito ainda</td></tr>';
+    saudeDados = d;
+    desenhaSaudeFontes();
     $("saude-email").textContent = d.email_configurado
       ? "As ocorrências também são enviadas por e-mail, aos destinatários de Envios e avisos."
       : "O e-mail não está configurado: as ocorrências aparecem só aqui. Configure em Envios e avisos para receber os avisos.";
-    $("saude-lista").innerHTML = d.ocorrencias.length
-      ? d.ocorrencias.map((o) => `<div class="prog-item"><div class="prog-resumo"><span><b>${esc(o.titulo)}</b></span>` +
-          `<span class="nowrap hint">${esc(TIPO_OCORRENCIA[o.tipo] || o.tipo)} · ${fmtHora(o.quando)}</span></div>` +
-          (o.detalhe ? `<div class="hint" style="white-space:pre-line">${esc(o.detalhe)}</div>` : "") + `</div>`).join("")
-      : '<p class="empty">Nenhuma ocorrência — nada estranho foi percebido.</p>';
+    desenhaOcorrencias();
     const p = $("saude-pastilha");
     p.hidden = !d.com_problema;
     p.textContent = d.com_problema || "";
