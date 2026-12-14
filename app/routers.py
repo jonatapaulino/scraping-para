@@ -1,14 +1,18 @@
+import hashlib
 import json
 import logging
 import os
+import re
 import tempfile
 import time
+import unicodedata
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from fastapi_pagination import Page
@@ -577,6 +581,75 @@ def _destino_ok(cfg: coleta.ColetaConfig) -> None:
         raise HTTPException(400, str(exc))
 
 
+ENVIO_MAX_BYTES = 500 * 1024 * 1024
+
+
+@router.post("/envios", status_code=status.HTTP_201_CREATED)
+async def enviar_arquivo(request: Request, sigla: str, nome: str):
+    """Guarda um arquivo baixado a mao (sites que recusam robo), como se o sistema o tivesse coletado.
+    O corpo do pedido e o proprio arquivo. So aceita application/octet-stream: esse tipo obriga o
+    navegador a perguntar antes (preflight), entao uma pagina de outro site nao consegue enviar nada."""
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/octet-stream":
+        raise HTTPException(415, "Envie o arquivo como application/octet-stream")
+    sigla = sigla.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_-]{2,20}", sigla):
+        raise HTTPException(400, "SIGLA: de 2 a 20 letras, números, hífen ou sublinhado")
+    limpo = re.sub(r"[^A-Za-z0-9._-]+", "_", unicodedata.normalize("NFKD", nome.replace("\\", "/").rsplit("/", 1)[-1])
+                   .encode("ascii", "ignore").decode()).strip("._")
+    if not limpo.lower().endswith(tasks.EXT_ENVIO):
+        raise HTTPException(400, "Tipo de arquivo não aceito. Aceitos: " + ", ".join(tasks.EXT_ENVIO))
+    with tempfile.TemporaryFile() as tmp:
+        tamanho, sha = 0, hashlib.sha256()
+        async for parte in request.stream():
+            tamanho += len(parte)
+            if tamanho > ENVIO_MAX_BYTES:
+                raise HTTPException(413, "Arquivo maior que 500 MB")
+            sha.update(parte)
+            tmp.write(parte)
+        if not tamanho:
+            raise HTTPException(400, "Arquivo vazio")
+        return await run_in_threadpool(_guarda_envio, sigla, limpo, tmp, tamanho, sha.hexdigest())
+
+
+def _guarda_envio(sigla: str, nome: str, tmp, tamanho: int, digest: str) -> dict:
+    with SessionLocal() as s:
+        sec = s.execute(select(Secretaria).where(Secretaria.sigla == sigla)).scalar_one_or_none()
+        if sec is None:
+            sec = Secretaria(sigla=sigla, url_base=f"envio://{sigla}", tipo="envio")
+            s.add(sec)
+            s.flush()
+        elif sec.tipo != "envio":
+            raise HTTPException(409, f"'{sigla}' já é uma fonte com coleta própria: use outra sigla")
+        agora = datetime.now(timezone.utc)
+        job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.COMPLETED, tipo="envio",
+                          completed_at=agora, total_pdfs_encontrados=1)
+        s.add(job)
+        s.flush()
+        url = f"envio://{sigla}/{nome}"
+        path = tasks._minio_path(sigla, url)
+        try:
+            tmp.seek(0)
+            storage.salvar(tmp, storage.chave(path))
+        except OSError as exc:
+            raise HTTPException(503, f"Não consegui gravar o arquivo: {exc}")
+        doc = s.execute(select(Documento).where(Documento.url_origem == url)).scalar_one_or_none()
+        novo = doc is None
+        if novo:
+            doc = Documento(secretaria_id=sec.id, url_origem=url)
+            s.add(doc)
+        doc.job_id, doc.minio_path, doc.hash_sha256 = job.id, path, digest
+        doc.tamanho_bytes, doc.status_download, doc.downloaded_at, doc.erro = tamanho, DownloadStatus.SUCCESS, agora, None
+        doc.alterado_em = agora
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            raise HTTPException(409, "Outro envio do mesmo arquivo ao mesmo tempo: tente de novo")
+    with storage.abrir(storage.chave(path)) as f:
+        tasks.drive.upload_file(f, storage.chave(path), "application/octet-stream")
+    return {"sigla": sigla, "arquivo": nome, "tamanho_bytes": tamanho, "substituiu": not novo}
+
+
 @router.post("/coletas", response_model=SecretariaOut, status_code=status.HTTP_201_CREATED)
 def create_coleta(req: ColetaIn, s: Session = Depends(get_session)):
     cfg = coleta.ColetaConfig(**req.model_dump(exclude={"sigla", "is_ativa"}))
@@ -615,7 +688,7 @@ def delete_secretaria(sec_id: uuid.UUID, s: Session = Depends(get_session)):
     sec = s.get(Secretaria, sec_id)
     if sec is None:
         raise HTTPException(404, "Secretaria nao encontrada")
-    if sec.tipo not in ("crawl", "coleta") or sec.sigla in _FONTES_DATASET:
+    if sec.tipo not in ("crawl", "coleta", "envio") or sec.sigla in _FONTES_DATASET:
         raise HTTPException(400, f"'{sec.sigla}' e uma fonte do sistema — nao pode ser excluida")
     rodando = s.execute(
         select(func.count(ScrapingJob.id)).where(
@@ -1350,6 +1423,11 @@ def progresso_tarefas(s: Session = Depends(get_session)):
                 f"{feitos} de {total} PDFs encontrados" + (" até agora — ainda descobrindo" if rodando else "")
                 if total else ("procurando PDFs…" if rodando else "nenhum PDF novo")
             )
+        elif job.tipo == "envio":
+            t["fonte"] = sigla
+            t["descricao"] = "arquivo enviado pelo painel"
+            t["percentual"] = 100
+            t["texto"] = "guardado"
         elif job.tipo == "coleta":
             t["fonte"] = sigla
             t["descricao"] = "coleta de dados (CSV)"
