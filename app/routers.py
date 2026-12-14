@@ -22,7 +22,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import auto_dados, bruto, catalogo, coleta, config, datasus, guarda_disco, notificacoes, storage, tasks, transparencia, vigia
+from app import auto_dados, bruto, catalogo, coleta, config, datasus, guarda_disco, manifesto, notificacoes, storage, tasks, transparencia, vigia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
@@ -579,6 +579,17 @@ def _destino_ok(cfg: coleta.ColetaConfig) -> None:
         coleta.checa_destino(cfg.url.replace("{page}", str(cfg.pagina_inicial)))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@router.get("/manifesto")
+def baixar_manifesto(sigla: str = "", s: Session = Depends(get_session)):
+    """manifest.json de uma fonte (?sigla=) ou de todas: origem, modo, parametros, data e arquivos."""
+    dados = manifesto.montar(s, sigla)
+    if sigla and not dados["fontes"]:
+        raise HTTPException(404, "Fonte de coleta nao encontrada")
+    nome = f"manifest-{dados['fontes'][0]['fonte'].lower()}.json" if sigla else "manifest.json"
+    return Response(json.dumps(dados, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}"'})
 
 
 ENVIO_MAX_BYTES = 500 * 1024 * 1024
