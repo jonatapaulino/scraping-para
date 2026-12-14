@@ -78,14 +78,17 @@ def resumo(s: Session, nomes: dict) -> list[dict]:
         .join(Secretaria, Secretaria.id == Documento.secretaria_id).where(ok)
         .group_by("fonte").order_by("fonte")
     ).all()
+    # o CSV mais recente de CADA fonte numa consulta so (uma por fonte levava dezenas de segundos)
+    fontes = (select(_FONTE.label("fonte"), Documento.minio_path.label("caminho"), _ALTERADO.label("quando"))
+              .join(Secretaria, Secretaria.id == Documento.secretaria_id)
+              .where(ok, Documento.minio_path.ilike("%.csv")).subquery())
+    recentes = dict(s.execute(
+        select(fontes.c.fonte, fontes.c.caminho).distinct(fontes.c.fonte)
+        .order_by(fontes.c.fonte, fontes.c.quando.desc())
+    ).all())
     saida = []
     for fonte, n, tam, mudou in linhas:
-        recente = s.execute(
-            select(Documento.minio_path).join(Secretaria, Secretaria.id == Documento.secretaria_id)
-            .where(ok, _FONTE == fonte, Documento.minio_path.ilike("%.csv"))
-            .order_by(_ALTERADO.desc()).limit(1)
-        ).scalar_one_or_none()
-        colunas = colunas_de(recente)
+        colunas = colunas_de(recentes.get(fonte))
         saida.append({"fonte": fonte, "nome": nomes.get(fonte, fonte), "arquivos": n, "bytes": int(tam),
                       "alterado_em": _iso(mudou), "colunas": colunas,
                       "colunas_pessoais": possiveis_pessoais(colunas)})
