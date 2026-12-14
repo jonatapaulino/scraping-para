@@ -328,8 +328,10 @@ function desenhaSecretarias() {
             }</td>` +
             `<td class="nowrap">${
               s.tipo === "crawl" || s.tipo === "coleta" || s.sigla === "IOEPA"
-                ? `<input type="checkbox" data-agenda-id="${s.id}" ${s.agendada ? "checked" : ""} title="Raspar todo dia"> ` +
-                  `<input type="time" data-hora-id="${s.id}" value="${esc(s.agenda_hora || "06:00")}" ${s.agendada ? "" : "disabled"} style="width:6.5rem">`
+                ? `<input type="checkbox" data-agenda-id="${s.id}" ${s.agendada ? "checked" : ""} title="Agendar esta fonte"> ` +
+                  `<input type="time" data-hora-id="${s.id}" value="${esc(s.agenda_hora || "06:00")}" ${s.agendada ? "" : "disabled"} style="width:6.5rem"> ` +
+                  `<select data-freq-id="${s.id}" ${s.agendada ? "" : "disabled"} title="De quanto em quanto tempo">` +
+                  `<option value="diaria">todo dia</option><option value="mensal" ${s.agenda_frequencia === "mensal" ? "selected" : ""}>todo mês</option></select>`
                 : '<span class="muted">—</span>'
             }</td>` +
             `<td class="c nowrap"><span class="badge ${s.is_ativa ? "COMPLETED" : "CANCELLED"}">${s.is_ativa ? "Ativa" : "Inativa"}</span></td>` +
@@ -350,27 +352,31 @@ function desenhaSecretarias() {
   secsLoaded = true;
 }
 
-// agenda diária: caixa liga/desliga, campo de hora muda o horário
+// agenda: caixa liga/desliga, hora e frequência (todo dia / todo mês)
 $("secs-tbody").addEventListener("change", async (e) => {
   const t = e.target;
-  const id = t.dataset.agendaId || t.dataset.horaId;
+  const id = t.dataset.agendaId || t.dataset.horaId || t.dataset.freqId;
   if (!id) return;
   const hora = document.querySelector(`input[data-hora-id="${id}"]`);
+  const freq = document.querySelector(`select[data-freq-id="${id}"]`);
   const patch = (body) =>
     api(`/secretarias/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
+  const quando = () => `${freq.value === "mensal" ? "todo mês" : "todo dia"} às ${hora.value || "06:00"}`;
   try {
     if (t.dataset.agendaId) {
-      await patch(t.checked ? { agendada: true, agenda_hora: hora.value || "06:00" } : { agendada: false });
-      hora.disabled = !t.checked;
-      toast(t.checked ? `Agendada: todo dia às ${hora.value || "06:00"}` : "Agenda desligada");
+      await patch(t.checked
+        ? { agendada: true, agenda_hora: hora.value || "06:00", agenda_frequencia: freq.value }
+        : { agendada: false });
+      hora.disabled = freq.disabled = !t.checked;
+      toast(t.checked ? `Agendada: ${quando()}` : "Agenda desligada");
     } else {
       if (!t.value) return;
-      await patch({ agenda_hora: t.value });
-      toast(`Horário alterado: todo dia às ${t.value}`);
+      await patch(t.dataset.freqId ? { agenda_frequencia: t.value } : { agenda_hora: t.value });
+      toast(`Agenda alterada: ${quando()}`);
     }
     loadSecretarias();
   } catch (err) {

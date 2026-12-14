@@ -363,7 +363,9 @@ def _partes_ftp(url: str) -> tuple[str, int, str]:
 def _conectar_ftp(host: str, porta: int) -> ftplib.FTP:
     """FTP anonimo (so leitura). Endereco interno e barrado como em qualquer outra coleta."""
     checa_destino(f"ftp://{host}")
-    f = ftplib.FTP(timeout=60)
+    # latin-1 le qualquer byte e devolve o mesmo byte no comando: servidor antigo com acento no
+    # nome (ftp.mtps.gov.br) derrubava a listagem lida como UTF-8
+    f = ftplib.FTP(timeout=60, encoding="latin-1")
     f.connect(host, porta)
     f.login()
     f.set_pasv(True)
@@ -389,6 +391,14 @@ def _entradas_ftp(f: ftplib.FTP, caminho: str) -> list[tuple[str, bool, int | No
         if len(partes) == 9 and partes[0][:1] in "-d":  # atalhos (l) ficam de fora: podem apontar para qualquer lugar
             out.append((partes[8], partes[0][0] == "d", int(partes[4]) if partes[4].isdigit() else None))
     return [e for e in out if e[0] not in (".", "..")]
+
+
+def _nome_legivel(nome: str) -> str:
+    """Nome vindo do FTP (lido como latin-1) para mostrar: desfaz a troca quando o servidor usa UTF-8."""
+    try:
+        return nome.encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return nome
 
 
 def listar_ftp(cfg: ColetaConfig) -> list[dict]:
@@ -419,7 +429,7 @@ def listar_ftp(cfg: ColetaConfig) -> list[dict]:
                     fila.append(pasta + nome + "/")
                 elif filtro is None or filtro.search(nome):
                     u = base + quote(pasta + nome)
-                    achados[u] = {"nome": nome, "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
+                    achados[u] = {"nome": _nome_legivel(nome), "tipo": nome.rsplit(".", 1)[-1].lower() if "." in nome else "",
                                   "url": u, "tamanho": tam}
     return list(achados.values())[:MAX_ARQUIVOS_PASTA]
 

@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -161,6 +161,8 @@ class SecretariaUpdate(BaseModel):
     agendada: Optional[bool] = None
     agenda_hora: Optional[str] = Field(default=None, max_length=5)
 
+    agenda_frequencia: Optional[Literal["diaria", "mensal"]] = None
+
     @field_validator("agenda_hora")
     @classmethod
     def _hora_ok(cls, v: Optional[str]) -> Optional[str]:
@@ -190,3 +192,4 @@ class SecretariaOut(BaseModel):
     coleta: Optional[dict] = None
     agendada: bool = False
     agenda_hora: str = "06:00"
+    agenda_frequencia: str = "diaria"

@@ -164,6 +164,8 @@ f4 = coleta.listar_ftp(coleta.ColetaConfig(url="ftp://ftp.exemplo.gov.br/pub/dad
 check(len(f4) == 1 and f4[0]["nome"] == "BASE01.dbc" and f4[0]["tamanho"] == 2100, "link direto de arquivo FTP")
 check(coleta.testar(fcfg())["colunas"] == ["nome", "tipo", "url", "tamanho"], "Testar mostra nome, tipo, url e tamanho")
 check(conexoes and conexoes[0] == ("ftp.exemplo.gov.br", 21), f"conecta no host e porta certos ({conexoes[:1]})")
+check(coleta._nome_legivel("Norte\xf4.7z") == "Norte\xf4.7z" and coleta._nome_legivel("Ma\xc3\xa7a.csv") == "Ma\xe7a.csv",
+      "nome de FTP: latin-1 fica como esta, UTF-8 e recomposto")
 d = coleta.detectar("ftp://ftp.exemplo.gov.br/pub/dados/")
 check(d["tipo"] == "ftp" and d["sugestao"] == {"modo": "pasta", "url": "ftp://ftp.exemplo.gov.br/pub/dados/"}, "Descobrir reconhece ftp://")
 

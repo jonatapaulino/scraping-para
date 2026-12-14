@@ -462,6 +462,8 @@ def update_secretaria(sec_id: uuid.UUID, req: SecretariaUpdate, s: Session = Dep
         dados.pop("agendada", None)
     if dados.get("agenda_hora") is None:
         dados.pop("agenda_hora", None)
+    if dados.get("agenda_frequencia") is None:
+        dados.pop("agenda_frequencia", None)
     estava_agendada = sec.agendada
     for field, value in dados.items():
         setattr(sec, field, value)

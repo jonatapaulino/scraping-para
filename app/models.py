@@ -52,6 +52,7 @@ class Secretaria(Base):
     # ja tinha passado quando a agenda foi ligada.
     agendada: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     agenda_hora: Mapped[str] = mapped_column(String(5), default="06:00", server_default="06:00")
+    agenda_frequencia: Mapped[str] = mapped_column(String(8), default="diaria", server_default="diaria")
     agendada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property

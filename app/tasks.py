@@ -1252,6 +1252,13 @@ def _slot_agenda(agora_utc: datetime, hora: str) -> datetime:
     return local.replace(hour=h, minute=m, second=0, microsecond=0) - off
 
 
+def _inicio_do_mes(momento_utc: datetime) -> datetime:
+    """Meia-noite do dia 1 (fuso configurado) do mes de `momento_utc`, em UTC."""
+    off = timedelta(hours=config.AGENDA_UTC_OFFSET_HORAS)
+    local = momento_utc + off
+    return local.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - off
+
+
 @celery.task
 def dispatch_agendadas(agora: str | None = None):
     """Beat (a cada 5 min): dispara as fontes que o usuario agendou no painel.
@@ -1282,8 +1289,10 @@ def dispatch_agendadas(agora: str | None = None):
                 if sec.sigla == "IOEPA"
                 else ScrapingJob.secretaria_id == sec.id
             )
+            # mensal: basta ter rodado (a mao ou pela agenda) neste mes para so voltar no proximo
+            desde = _inicio_do_mes(slot) if sec.agenda_frequencia == "mensal" else slot
             ja_rodou = s.execute(
-                select(func.count(ScrapingJob.id)).where(filtro_job, ScrapingJob.started_at >= slot)
+                select(func.count(ScrapingJob.id)).where(filtro_job, ScrapingJob.started_at >= desde)
             ).scalar_one()
             if ja_rodou:
                 continue
