@@ -50,6 +50,10 @@ PDF_MAGIC = b"%PDF-"
 ZIP_MAGIC = b"PK"  # .zip e .xlsx (planilha) comecam assim
 RAR_MAGIC = b"Rar!"  # ha sites que publicam .rar com nome .zip
 _EXT_ARQUIVO = (".pdf", ".zip", ".xlsx", ".docx", ".rar")
+# extensoes que valem como nome de arquivo ao SALVAR (fontes 'pasta' guardam qualquer formato; sem
+# isto um .csv ou .7z era gravado como "doc-....pdf")
+_EXT_NOME = _EXT_ARQUIVO + (".csv", ".xls", ".ods", ".json", ".geojson", ".7z", ".gz", ".tar", ".dbc", ".dbf",
+                            ".gpkg", ".kml", ".kmz", ".shp", ".txt", ".xml", ".doc", ".parquet")
 _TIPOS = {".pdf": "application/pdf", ".zip": "application/zip",
           ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -105,6 +109,12 @@ def _on_worker_ready(**_kwargs):
                 log.info("Permissoes corrigidas em %d arquivos/pastas", n)
         except Exception:
             log.exception("Falha ao corrigir permissoes")
+        try:
+            n = corrige_nomes_de_pasta()
+            if n:
+                log.info("Nomes de arquivo corrigidos: %d", n)
+        except Exception:
+            log.exception("Falha ao corrigir nomes de arquivos")
     threading.Thread(target=_perm, daemon=True).start()
     conn = broker._connect()
     try:
@@ -487,12 +497,12 @@ def _pdf_allow(url: str, filtro: str | None = None) -> bool:
 def _filename_from_url(url: str) -> str:
     """Extrai o nome do PDF do path ou de um param da query; fallback por hash."""
     parsed = urlparse(url)
-    candidates = [parsed.path] + [
+    candidates = [coleta.sem_sufixo_plone(parsed.path)] + [
         v for vals in parse_qs(parsed.query).values() for v in vals
     ]
     for cand in candidates:
         name = unquote(cand).rsplit("/", 1)[-1]
-        if name.lower().endswith(_EXT_ARQUIVO):
+        if name.lower().endswith(_EXT_NOME):
             return re.sub(r"[^A-Za-z0-9._-]+", "_", name)
     return f"doc-{hashlib.sha256(url.encode()).hexdigest()[:8]}.pdf"
 
@@ -527,6 +537,35 @@ def _minio_path(sigla: str, url: str) -> str:
         tag = hashlib.sha256(url.encode()).hexdigest()[:8]
         filename = f"{stem}__{tag}{ext or '.pdf'}"
     return f"{config.MINIO_BUCKET}/{sigla.lower()}/{year}/{filename}"
+
+
+def corrige_nomes_de_pasta() -> int:
+    """Arquivos de fontes 'pasta' que foram gravados como "doc-....pdf" sem serem PDF recebem o nome e a
+    extensao verdadeiros (o conteudo nao muda). Pode rodar quantas vezes for preciso."""
+    n = 0
+    with SessionLocal() as s:
+        linhas = s.execute(
+            select(Documento, Secretaria.sigla)
+            .join(Secretaria, Secretaria.id == Documento.secretaria_id)
+            .where(Secretaria.tipo == "coleta", Documento.minio_path.like("%/doc-%.pdf"))
+        ).all()
+        for doc, sigla in linhas:
+            antigo, novo = doc.minio_path, _minio_path(sigla, doc.url_origem)
+            if novo == antigo or novo.endswith(".pdf"):
+                continue
+            try:
+                if storage.existe(storage.chave(antigo)):
+                    storage.mover(storage.chave(antigo), storage.chave(novo))
+                elif not storage.existe(storage.chave(novo)):
+                    continue  # o arquivo nao esta no disco: nao mexe no registro
+                doc.minio_path = novo
+                doc.alterado_em = datetime.now(timezone.utc)  # quem exporta pelo que mudou pega o nome novo
+                s.commit()
+                n += 1
+            except Exception:
+                s.rollback()
+                log.exception("Nao consegui renomear %s", antigo)
+    return n
 
 
 def _minio_path_antigo(sigla: str, url: str) -> str:
