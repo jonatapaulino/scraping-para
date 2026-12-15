@@ -21,7 +21,7 @@ def carrega(nome):
     return mod
 
 
-vac, bf = carrega("vacinacao"), carrega("bolsa_familia")
+vac, bf, pi = carrega("vacinacao"), carrega("bolsa_familia"), carrega("populacao_idade")
 tmp = Path(tempfile.mkdtemp())
 
 # ---- vacinacao
@@ -81,6 +81,21 @@ with zipfile.ZipFile(zb, "w") as zf:
 r = bf.ler_arquivo((str(zb), {"0001": mun[1]}))
 check(r["soma"][(b"202510", "0001", "mes_corrente")] == (2, 75000) and r["soma"][(b"202510", "0001", "retroativa")] == (1, 60000), "bolsa: parcelas e centavos por tipo")
 check(r["favorecidos"][(b"202510", "0001")] == 2 and r["controle"]["municipio_sem_equivalencia"] == 1, "bolsa: favorecidos distintos e municipio sem equivalencia")
+
+# ---- populacao por idade: layouts diferentes entre anos (largura e caixa dos nomes)
+import struct
+
+
+def dbf(campos, linhas):
+    cab = b"\x03" + bytes(3) + struct.pack("<I", len(linhas)) + struct.pack("<H", 33 + 32 * len(campos)) + struct.pack("<H", 1 + sum(w for _, w in campos)) + bytes(20)
+    desc = b"".join(n.encode().ljust(11, b"\0") + b"C" + bytes(4) + bytes([w]) + bytes(15) for n, w in campos) + b"\r"
+    return cab + desc + b"".join(b" " + "".join(v.rjust(w) for v, (_, w) in zip(r, campos)).encode() for r in linhas)
+
+
+novo = dbf([("cod_mun", 7), ("ano", 4), ("sexo", 4), ("idade", 5), ("pop", 9)], [("1500107", "2025", "1", "0", "148")])
+velho = dbf([("COD_MUN", 7), ("ANO", 4), ("SEXO", 4), ("IDADE", 3), ("POP", 9)], [("1500107", "2015", "2", "80", "31")])
+check(list(pi.registros_dbf(novo)) == [("1500107", "2025", "1", "0", "148")], "populacao por idade: layout novo")
+check(list(pi.registros_dbf(velho)) == [("1500107", "2015", "2", "80", "31")], "populacao por idade: layout antigo (maiusculas, idade com 3)")
 
 print("falhas:", falhas)
 raise SystemExit(1 if falhas else 0)
