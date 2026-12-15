@@ -390,6 +390,14 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
                 if u.startswith(pasta_base) and u not in vistas:
                     vistas.add(u)
                     fila.append(u)
+                elif filtro is not None and u not in vistas and filtro.search(unquote(caminho.rstrip("/").rsplit("/", 1)[-1])):
+                    # fora da pasta e pedido pelo filtro: pode ser um botao de download que redireciona
+                    # para o arquivo (ex.: portalfns.saude.gov.br/idg_download/...). So vale se de fato vira arquivo.
+                    vistas.add(u)
+                    final = _destino_do_redirecionamento(u)
+                    if final and final not in achados:
+                        nome_final = unquote(urlparse(sem_sufixo_plone(final)).path.rsplit("/", 1)[-1])
+                        achados[final] = {"nome": nome_final, "tipo": nome_final.rsplit(".", 1)[-1].lower(), "url": final}
                 continue
             nome = unquote(caminho.rsplit("/", 1)[-1])
             if not nome or u in achados:
@@ -407,6 +415,26 @@ def listar_arquivos(cfg: ColetaConfig) -> list[dict]:
         if visitadas == 1 and not achados:
             _links_no_conteudo(html, filtro, achados)
     return list(achados.values())
+
+
+def _destino_do_redirecionamento(url: str) -> str | None:
+    """Segue o redirecionamento de um link (sem baixar o arquivo) e devolve o endereco final, se ele
+    terminar em extensao de arquivo e nao for endereco interno. Senao, None."""
+    try:
+        checa_destino(url)
+        with http_client.new_client(url, timeout=30, event_hooks={"request": [_checa_requisicao]}) as c:
+            with c.stream("GET", url) as resp:
+                final = str(resp.url)
+                ok = resp.status_code < 400
+    except Exception:
+        return None
+    if not ok or not _EXT_ARQUIVO.search(sem_sufixo_plone(final).split("?")[0] + "?"):
+        return None
+    try:
+        checa_destino(final)
+    except ValueError:
+        return None
+    return final
 
 
 _URL_SOLTA = re.compile(r"""https?://[^\s"'<>\\]+""")
