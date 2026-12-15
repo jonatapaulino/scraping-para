@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import os
 import random
 import ssl
@@ -215,6 +216,27 @@ def fetch_html(url: str, force_render: bool = False) -> str:
     return render(url)
 
 
+def _esconde_token(registro: logging.LogRecord) -> bool:
+    """O httpx registra cada pedido com o endereco inteiro, inclusive o ?token= do Browserless."""
+    texto = registro.getMessage()
+    if "token=" in texto:
+        registro.msg, registro.args = re.sub(r"token=[^&\s\"']+", "token=***", texto), ()
+    return True
+
+
+logging.getLogger("httpx").addFilter(_esconde_token)
+
+
+def checa_navegador(resp: httpx.Response) -> None:
+    """raise_for_status para o Browserless: o erro padrao do httpx traz o endereco com o ?token=, que iria
+    parar na tela e nos registros."""
+    if resp.is_success:
+        return
+    codigo = resp.status_code
+    limpo = httpx.Request("POST", str(resp.request.url.copy_with(query=None)))
+    raise httpx.HTTPStatusError(f"O navegador do servidor respondeu HTTP {codigo}", request=limpo, response=resp)
+
+
 def render(url: str) -> str:
     """Consome o Browserless (headless Chrome) para renderizar a pagina."""
     endpoint = f"{config.BROWSERLESS_URL}/content?token={config.BROWSERLESS_TOKEN}"
@@ -223,5 +245,5 @@ def render(url: str) -> str:
             endpoint,
             json={"url": url, "gotoOptions": {"waitUntil": "networkidle2"}},
         )
-        resp.raise_for_status()
+        checa_navegador(resp)
         return resp.text
