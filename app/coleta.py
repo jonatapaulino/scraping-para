@@ -950,7 +950,7 @@ def _navegador(url: str) -> dict:
     endpoint = f"{config.BROWSERLESS_URL}/function?token={config.BROWSERLESS_TOKEN}"
     with http_client.new_client(timeout=INVESTIGA_SEGUNDOS) as c:
         r = c.post(endpoint, json={"code": _JS_DETETIVE, "context": {"url": url}})
-        r.raise_for_status()
+        http_client.checa_navegador(r)
         return r.json()
 
 
