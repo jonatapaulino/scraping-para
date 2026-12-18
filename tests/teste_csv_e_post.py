@@ -35,7 +35,7 @@ check(r["total_na_pagina"] == 1 and pedidos[-1] == ("POST", b'{"flow": "export"}
       f"envia o corpo por POST ({pedidos[-1]})")
 coleta.testar(coleta.ColetaConfig(url="https://api.x.gov.br/general", modo="json", caminho="data.list"))
 check(pedidos[-1][0] == "GET", "sem corpo continua GET")
-for ruim in ({"corpo": "nao e json"}, {"corpo": "{}", "modo": "pasta"}):
+for ruim in ({"corpo": "{nao e json"}, {"corpo": "{}", "modo": "pasta"}):
     try:
         coleta.ColetaConfig(url="https://api.x.gov.br/", **{"modo": "json", **ruim})
         check(False, f"recusa {ruim}")
