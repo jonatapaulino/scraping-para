@@ -619,28 +619,45 @@
   </section>
   <!-- ===================== SAUDE (testes semanais das fontes) ===================== -->
   <section class="vista" data-view="saude">
-    <section class="panel" id="saude-fontes" data-view="saude">
-        <div class="panel-header">
-          <h2>Fontes — o sistema testa todas uma vez por semana</h2>
-          <div class="filters">
-            <button id="saude-testar" class="primary" title="Testa agora todos os dados e portais: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados. Leva alguns minutos.">↻ Testar agora</button>
+    <section class="panel" id="saude-fontes">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-pulso"/></svg></span>
+          <div>
+            <h3>Fontes testadas toda semana</h3>
+            <p class="panel-desc">O sistema testa todas uma vez por semana: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados.</p>
           </div>
         </div>
+        <div class="panel-acoes">
+          <button type="button" id="saude-testar" class="primary" title="Testa agora todos os dados e portais: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados. Leva alguns minutos.">↻ Testar agora</button>
+        </div>
+      </header>
+      <div class="panel-corpo">
         <p class="hint" id="saude-resumo">carregando…</p>
         <div class="tabela-rolavel"><table>
           <thead><tr><th>Fonte</th><th>Situação</th><th>Detalhe</th><th>Testada em</th><th>Nesta situação desde</th></tr></thead>
           <tbody id="saude-tbody"><tr><td colspan="5" class="empty">carregando…</td></tr></tbody>
         </table></div>
-        <p class="hint">Um teste que encontra problema (site fora do ar, lista vazia, link que dá 404) vira uma ocorrência e, se o e-mail estiver configurado em <button class="mini" data-ir="envios">Envios e avisos</button>, um aviso.</p>
-      </section>
+        <p class="hint">Um teste que encontra problema (site fora do ar, lista vazia, link que dá 404) vira uma ocorrência e, se o e-mail estiver configurado em <button type="button" class="mini" data-ir="envios">Envios e avisos</button>, um aviso.</p>
+      </div>
+    </section>
 
-    <section class="panel" id="saude-ocorrencias" data-view="saude">
-        <div class="panel-header"><h2>Ocorrências recentes</h2></div>
+    <section class="panel" id="saude-ocorrencias">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-alerta"/></svg></span>
+          <div>
+            <h3>Ocorrências recentes</h3>
+            <p class="panel-desc">Problemas encontrados nos testes das fontes.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
         <p class="hint" id="saude-email"></p>
         <div id="saude-lista" class="saude-lista"><p class="empty">carregando…</p></div>
-      </section>
-</section>
-
+      </div>
+    </section>
+  </section>
 
   <!-- ===================== AGENDAMENTOS ===================== -->
   <section class="vista" data-view="agenda">
@@ -728,18 +745,6 @@
       </div>
     </section>
   </section>
-  <section class="panel" id="bruto-box" data-view="documentos" hidden>
-    <h2>🗄 Arquivos brutos (DATASUS)</h2>
-    <p class="hint">O arquivo original fica guardado intocado. <b>Reprocessar</b> refaz os CSVs a partir dele, sem baixar de novo (vale quando as colunas legíveis mudam). Só entram as coletas feitas depois desta versão. O CNES profissionais fica de fora de propósito: o arquivo original tem CPF e nome.</p>
-    <div id="bruto-lista"></div>
-  </section>
-
-  <section class="panel" id="catalogo-box" data-view="documentos">
-    <h2>📚 Catálogo e exportação</h2>
-    <p class="hint">Tudo o que está guardado, por fonte. Quem for consumir os dados (RAG, indicadores) lê a lista em <a href="/api/v1/catalogo" target="_blank" rel="noopener">/api/v1/catalogo</a> e pega só o que mudou em <code>/api/v1/catalogo/arquivos?desde=2026-12-01</code>. “Pode ter dado pessoal” é um aviso pelo nome das colunas: confira antes de usar.</p>
-    <div id="catalogo-lista"></div>
-  </section>
-
 
   <!-- ===================== DOCUMENTOS ===================== -->
   <section class="vista" data-view="documentos">
@@ -768,6 +773,38 @@
         <button type="button" id="pg-prev" class="mini"><svg class="i" aria-hidden="true"><use href="#i-seta-esq"/></svg>anterior</button>
         <span id="pg-info">–</span>
         <button type="button" id="pg-next" class="mini">próxima<svg class="i" aria-hidden="true"><use href="#i-seta-dir"/></svg></button>
+      </div>
+    </section>
+  
+    <section class="panel" id="bruto-box" hidden>
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-caixa"/></svg></span>
+          <div>
+            <h3>Arquivos brutos (DATASUS)</h3>
+            <p class="panel-desc">O arquivo original fica guardado intocado.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <p class="hint"><b>Reprocessar</b> refaz os CSVs a partir dele, sem baixar de novo (vale quando as colunas legíveis mudam). Só entram as coletas feitas depois desta versão. O CNES profissionais fica de fora de propósito: o arquivo original tem CPF e nome.</p>
+        <div id="bruto-lista"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="catalogo-box">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-lista"/></svg></span>
+          <div>
+            <h3>Catálogo e exportação</h3>
+            <p class="panel-desc">Tudo o que está guardado, por fonte.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <p class="hint">Quem for consumir os dados (RAG, indicadores) lê a lista em <a href="/api/v1/catalogo" target="_blank" rel="noopener">/api/v1/catalogo</a> e pega só o que mudou em <code>/api/v1/catalogo/arquivos?desde=2026-12-01</code>. “Pode ter dado pessoal” é um aviso pelo nome das colunas: confira antes de usar.</p>
+        <div id="catalogo-lista"></div>
       </div>
     </section>
   </section>

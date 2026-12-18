@@ -2052,8 +2052,8 @@ function olhaFaixa(f, nome) {
 }
 document.querySelectorAll(".tabela-rolavel").forEach((f) => {
   // o nome e o do ultimo titulo antes da tabela
-  const antes = [...f.closest(".panel").querySelectorAll("h3, h4")].filter((h) => h.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
-  olhaFaixa(f, "Tabela: " + antes[antes.length - 1].textContent.trim());
+  const antes = [...f.closest(".panel").querySelectorAll("h2, h3, h4")].filter((h) => h.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING);
+  olhaFaixa(f, "Tabela" + (antes.length ? ": " + antes[antes.length - 1].textContent.trim() : ""));
 });
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-ir]");
