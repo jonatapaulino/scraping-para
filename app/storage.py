@@ -40,6 +40,44 @@ def caminho(key: str) -> Path:
     return p
 
 
+def subpasta_visivel(sub) -> str:
+    """Normaliza uma subpasta escolhida pelo usuario ('SESPA/folha', ' /SESPA/ ')
+    e recusa (ValueError) o que nao e pasta de dados: '..', qualquer parte oculta
+    ('.drive', '.notificacoes') e pastas de sistema no 1o nivel ('_manutencao').
+    '' = a pasta inteira. Nao confere se a pasta existe."""
+    import re
+
+    partes = [p for p in re.split(r"[\\/]+", str(sub or "").strip()) if p not in ("", ".")]
+    for i, p in enumerate(partes):
+        if p.startswith(".") or (i == 0 and p.startswith("_")):
+            raise ValueError(f"A pasta '{'/'.join(partes)}' não pode ser escolhida (pasta interna do sistema)")
+    rel = "/".join(partes)
+    if rel:
+        caminho(rel)  # recusa o que escapa da pasta (ex.: link simbolico)
+    return rel
+
+
+def nome_arquivo_seguro(nome, padrao: str = "arquivo", max_len: int = 120) -> str:
+    """Nome de arquivo para gravar a partir de um texto de terceiros (titulo de
+    anexo, nome vindo de API): so o nome final (sem pastas nem '..'), sem acento,
+    so letras/numeros/'.'/'_'/'-', nunca oculto ('.x') nem vazio, com tamanho
+    limitado e a extensao preservada."""
+    import re
+    import unicodedata
+
+    base = re.split(r"[\\/]", str(nome or ""))[-1]
+    base = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode()
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", base)
+    base = re.sub(r"_+", "_", base).strip("._- ")
+    if not base:
+        return padrao
+    stem, ext = os.path.splitext(base)
+    if not re.fullmatch(r"\.[A-Za-z0-9]{1,10}", ext or "."):
+        stem, ext = base, ""
+    stem = stem[: max(1, max_len - len(ext))].rstrip("._-")
+    return (stem or padrao) + ext
+
+
 def pronto(attempts: int = 1, delay: float = 2.0) -> bool:
     """A pasta existe e aceita escrita."""
     import time
@@ -61,7 +99,9 @@ def pronto(attempts: int = 1, delay: float = 2.0) -> bool:
 def salvar(origem, key: str) -> None:
     """Grava `origem` (arquivo binario aberto) em <pasta>/<key>. Escrita atomica:
     grava num temporario ao lado e renomeia — um arquivo pela metade (queda de
-    energia, disco cheio) nunca fica com o nome final."""
+    energia, disco cheio) nunca fica com o nome final. O conteudo vai para o
+    disco (fsync) ANTES do rename: sem isso, numa queda de energia o nome final
+    podia aparecer com o arquivo vazio."""
     destino = caminho(key)
     destino.parent.mkdir(parents=True, exist_ok=True)
     origem.seek(0)
@@ -69,6 +109,8 @@ def salvar(origem, key: str) -> None:
     try:
         with os.fdopen(fd, "wb") as f:
             shutil.copyfileobj(origem, f, 1024 * 1024)
+            f.flush()
+            os.fsync(f.fileno())
         # mkstemp cria com permissao 600 (so o dono le): os arquivos baixados
         # precisam ser legiveis por quem acessa a pasta (SSH, pagina de arquivos)
         os.chmod(tmp, 0o644)
@@ -79,7 +121,21 @@ def salvar(origem, key: str) -> None:
         except OSError:
             pass
         raise
+    _fsync_pasta(destino.parent)  # o rename em si tambem precisa chegar ao disco
     origem.seek(0)
+
+
+def _fsync_pasta(pasta) -> None:
+    try:
+        fd = os.open(pasta, os.O_RDONLY)
+    except OSError:
+        return  # Windows nao abre pasta assim (la o NTFS ja registra o rename)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def salvar_bytes(dados: bytes, key: str) -> None:
@@ -199,7 +255,8 @@ def resumo_imediato() -> dict:
 
 def listar(prefixo: str = "") -> Iterator[str]:
     """Chaves (caminhos relativos, com '/') de todos os arquivos sob `prefixo`.
-    Ignora temporarios de escrita ('.parcial-*'), a pasta _manutencao e a zona bruta (_bruto)."""
+    Ignora ocultos (temporarios de escrita '.parcial-*', o marcador '.dono-*'
+    da entrada), a pasta _manutencao e a zona bruta (_bruto)."""
     base = raiz()
     inicio = caminho(prefixo) if prefixo else base
     if not inicio.exists():
@@ -207,6 +264,6 @@ def listar(prefixo: str = "") -> Iterator[str]:
     for dirpath, dirs, files in os.walk(inicio):
         dirs[:] = [d for d in dirs if not d.startswith(("_manutencao", "_bruto", "."))]
         for nome in files:
-            if nome.startswith((".parcial-", ".teste-")):
+            if nome.startswith("."):
                 continue
             yield Path(dirpath, nome).relative_to(base).as_posix()

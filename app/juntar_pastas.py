@@ -14,6 +14,8 @@ relatorio de conflitos. Destino identico = so remove a copia antiga.
 Uso (com o sistema no ar):
   docker compose exec worker-download python -m app.juntar_pastas            # simula
   docker compose exec worker-download python -m app.juntar_pastas --aplicar  # executa
+Com APP_UID/APP_GID no .env, rode como esse usuario (exec -u <uid>:<gid>):
+senao as pastas criadas aqui ficam do root e o sistema nao grava nelas.
 """
 import argparse
 import hashlib
@@ -52,6 +54,32 @@ def _mapa_legado() -> dict[str, str]:
             if rotulo:
                 vistos[_quebrado(rotulo)].add(sigla)
     return {k: next(iter(v)) for k, v in vistos.items() if len(v) == 1}
+
+
+def _aplica(key: str, novo_key: str, mover: bool) -> None:
+    """Banco primeiro, arquivo depois. Antes o arquivo era movido e so depois o
+    banco atualizado: se o banco falhasse (ou o processo caisse) no meio, o
+    documento apontava para um caminho que nao existia mais, e rodar de novo nao
+    consertava (o arquivo ja estava no nome novo). Agora, caindo no meio, o
+    arquivo continua no nome antigo e a proxima rodada termina o servico; se a
+    mudanca do arquivo falha, o banco volta a apontar para ele.
+    mover=False: o destino ja existe com o mesmo conteudo — so remove a copia."""
+    antigo, alvo = f"{config.MINIO_BUCKET}/{key}", f"{config.MINIO_BUCKET}/{novo_key}"
+    with SessionLocal() as s:
+        ids = s.scalars(select(Documento.id).where(Documento.minio_path == antigo)).all()
+        if ids:
+            s.execute(update(Documento).where(Documento.id.in_(ids)).values(minio_path=alvo))
+            s.commit()
+        if not mover:
+            storage.remover(key)
+            return
+        try:
+            storage.mover(key, novo_key)
+        except OSError:
+            if ids:
+                s.execute(update(Documento).where(Documento.id.in_(ids)).values(minio_path=antigo))
+                s.commit()
+            raise
 
 
 def _limpa_vazias() -> None:
@@ -146,17 +174,7 @@ def main() -> int:
                 movidos += 1
                 origem_de[novo_key] = key
             if aplicar:
-                if acao == "movido":
-                    storage.mover(key, novo_key)
-                else:
-                    storage.remover(key)
-                with SessionLocal() as s:
-                    s.execute(
-                        update(Documento)
-                        .where(Documento.minio_path == f"{config.MINIO_BUCKET}/{key}")
-                        .values(minio_path=f"{config.MINIO_BUCKET}/{novo_key}")
-                    )
-                    s.commit()
+                _aplica(key, novo_key, mover=acao == "movido")
             print(f"  [{acao}] {key} -> {novo_key}")
 
     if aplicar:

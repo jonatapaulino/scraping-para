@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 
-from app import coleta, tasks, transparencia
+from app import coleta, config, tasks, transparencia
 from app.database import SessionLocal, init_db
 from app.models import (Documento, DownloadStatus, JobPending, JobStatus,
                         ScrapingJob)
@@ -52,6 +52,22 @@ with tempfile.SpooledTemporaryFile() as tmp:
     linhas = list(csv.reader(io.TextIOWrapper(tmp, encoding="utf-8-sig")))
 check(total == 2 and linhas[0] == ["a", "b", "c"] and linhas[2] == ["3", "", "ç"],
       f"CSV une colunas de todas as linhas: {linhas}")
+
+# ---------- CSV: texto com cara de formula nao vira formula na planilha ----------
+perigosas = ["=HYPERLINK(\"http://x\",\"clique\")", "+cmd|' /C calc'!A0", "-2+3+cmd|' /C calc'!A0",
+             "@SUM(1+1)", "\t=1+1", "\r=1+1"]
+mantidas = ["-1.500,00", "+5", "-3.75", "1e-5", "-", "--", "texto - normal", "", None, -12, 3.5]
+with tempfile.SpooledTemporaryFile() as tmp:
+    linhas_in = [{"=cabecalho": v} for v in perigosas + mantidas]
+    tasks._linhas_para_csv(iter(linhas_in), tmp, uuid.uuid4())
+    tmp.seek(0)
+    linhas = list(csv.reader(io.TextIOWrapper(tmp, encoding="utf-8-sig", newline="")))
+check(linhas[0] == ["'=cabecalho"], f"CSV: nome de coluna com cara de formula escapado: {linhas[0]}")
+valores = [ln[0] for ln in linhas[1:]]
+check(valores[:len(perigosas)] == ["'" + v for v in perigosas],
+      f"CSV: =, +, -, @, tab e CR no inicio do texto ganham ' na frente: {valores[:len(perigosas)]}")
+check(valores[len(perigosas):] == ["-1.500,00", "+5", "-3.75", "1e-5", "-", "--", "texto - normal", "", "", "-12", "3.5"],
+      f"CSV: numeros, tracos e texto comum ficam iguais: {valores[len(perigosas):]}")
 
 # ---------- fetch_dataset_mes: sem dados, copia propria, sem regravar igual ----------
 publicados = {}
@@ -120,6 +136,8 @@ with SessionLocal() as s:
                     status_download=DownloadStatus.SUCCESS, created_at=velho,
                     downloaded_at=datetime.now(timezone.utc)))
     s.commit(); ida, idp = ativo.id, parado.id
+# filas comprovadamente vazias (sem RabbitMQ aqui: consulta simulada)
+tasks.broker.queue_depths = lambda: {config.Q_DISCOVERY: 0, config.Q_DOWNLOAD: 0, config.Q_DEAD: 0}
 tasks.reconcile_stalled()
 with SessionLocal() as s:
     check(s.get(ScrapingJob, ida).status == JobStatus.RUNNING, "job antigo mas com atividade recente segue RUNNING")

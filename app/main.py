@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from app import broker, config, json_logging, storage
 from app.database import SessionLocal, engine, init_db
 from app.models import Secretaria
 from app.routers import router
+from app.seguranca import ProtecaoDeOrigem
 
 json_logging.setup()
 log = logging.getLogger(__name__)
@@ -46,7 +48,7 @@ def seed_fontes_virtuais() -> None:
         s.execute(
             pg_insert(Secretaria)
             .values(
-                sigla="IOEPA", url_base="http://www.ioepa.com.br/pages/",
+                sigla="IOEPA", url_base="https://www.ioepa.com.br/pages/",
                 tipo="api", is_ativa=True,
             )
             .on_conflict_do_nothing(index_elements=["sigla"])
@@ -54,16 +56,38 @@ def seed_fontes_virtuais() -> None:
         s.commit()
 
 
+def avisos_de_credenciais(env=None) -> list[str]:
+    """Senhas padrao ('scraper') e Flower sem senha — o sistema funciona, mas
+    qualquer processo/pessoa com acesso as portas entra. Vai para o log na subida."""
+    import os
+
+    env = os.environ if env is None else env
+    avisos = [
+        f"{nome} esta com o valor padrao 'scraper' — troque no .env ({dica})"
+        for nome, dica in (
+            ("RABBITMQ_PASS", "e no RabbitMQ: rabbitmqctl change_password"),
+            ("POSTGRES_PASSWORD", "e no banco: ALTER USER ... PASSWORD"),
+            ("BROWSERLESS_TOKEN", "basta reiniciar"),
+        )
+        if (env.get(nome) or "scraper") == "scraper"
+    ]
+    if not (env.get("FLOWER_BASIC_AUTH") or "").strip():
+        avisos.append("Flower (monitor das filas) sem senha — defina FLOWER_BASIC_AUTH=usuario:senha no .env")
+    return avisos
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
     seed_secretarias()
     seed_fontes_virtuais()
+    for aviso in avisos_de_credenciais():
+        log.warning("Seguranca: %s", aviso)
     try:
         conn = broker._connect()
         broker.declare_topology(conn.channel())
         conn.close()
-    except pika.exceptions.AMQPError:
+    except (pika.exceptions.AMQPError, OSError):  # OSError: nome do rabbitmq nao resolve
         log.warning("RabbitMQ indisponivel no startup — DLX sera declarada sob demanda")
     yield
 
@@ -111,6 +135,12 @@ async def _ui_sem_cache(request, call_next):
     return resp
 
 
+# por ultimo = a camada mais externa: recusa pedidos de outros sites antes de tudo
+app.add_middleware(ProtecaoDeOrigem)
+
+
+# a imagem enxuta nao conhece .woff2: sem isto a fonte do painel sai como "application/octet-stream"
+mimetypes.add_type("font/woff2", ".woff2")
 app.mount("/ui", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
 
 
