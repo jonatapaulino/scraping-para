@@ -37,7 +37,7 @@ repetidos = sorted({i for i in ids_html if ids_html.count(i) > 1})
 check(not repetidos, f"nenhum id repetido na pagina ({repetidos})")
 telas = set(re.findall(r'data-view="([a-z]+)"', sem_comentario))
 destinos = set(re.findall(r'data-ir="([a-z]+)"', sem_comentario + js))
-check(len(telas) == 8 and destinos == telas, f"todo botao de navegacao leva a uma secao que existe ({sorted(destinos ^ telas)})")
+check(len(telas) == 9 and destinos == telas, f"todo botao de navegacao leva a uma secao que existe ({sorted(destinos ^ telas)})")
 carregados = set(re.findall(r'<(?:script|link)\b[^>]*?\b(?:src|href)="([^"#?:]+\.(?:js|css))', sem_comentario))
 check(carregados == set(scripts) | set(estilos), f"todo script e estilo da pasta e carregado pela pagina ({sorted(carregados ^ (set(scripts) | set(estilos)))})")
 
@@ -48,7 +48,7 @@ campos = ["col-catalogo", "col-catalogo-info", "col-sigla", "col-modo", "col-url
 check(all(c in ids_html for c in campos), f"campos da fonte de dados presentes ({[c for c in campos if c not in ids_html]})")
 modos = re.search(r'<select id="col-modo".*?</select>', sem_comentario, flags=re.S)
 valores = re.findall(r'<option value="([a-z_]+)"', modos.group(0)) if modos else []
-check(sorted(valores) == ["arquivo", "arquivos", "json", "planilha", "tabela_html"], f"os cinco tipos de leitura estao no seletor ({valores})")
+check(sorted(valores) == ["arquivo", "arquivos", "csv", "json", "pasta", "planilha", "tabela_html"], f"os sete tipos de leitura estao no seletor ({valores})")
 
 # o corretor de alguns navegadores manda o texto digitado para a internet: campo de codigo, usuario e token fica fora dele
 segredos = ["col-cab", "col-corpo", "col-url", "aviso-user", "drive-token"]

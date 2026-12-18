@@ -3,8 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#14351f">
 <title>Coletor de Dados Públicos — Painel</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233b82f6'/%3E%3Ctext x='32' y='47' font-size='42' font-family='Segoe UI,Arial,sans-serif' font-weight='700' text-anchor='middle' fill='white'%3ES%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%230b1f13'/%3E%3Cpath d='M32 9.5 51.5 20.75v22.5L32 54.5 12.5 43.25v-22.5z' fill='%236fdc8c' stroke='%236fdc8c' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M32 21v20M23.5 32.5 32 41l8.5-8.5' fill='none' stroke='%230b1f13' stroke-width='5.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>
   // aplica o tema antes de pintar a pagina (sem "piscar"): auto | claro | escuro
   function aplicarTema(escolha) {
@@ -14,515 +17,912 @@
   var _tema = "auto";
   try { _tema = localStorage.getItem("tema") || "auto"; } catch (e) {}
   aplicarTema(_tema);
+  // computador que nao acompanhou os efeitos nesta aba (efeitos.js): ja abre sem os pesados
+  try { if (sessionStorage.getItem("leve")) document.documentElement.classList.add("leve"); } catch (e) {}
 </script>
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="inicio.css?v=1">
 </head>
 <body>
+<!-- icones do painel: um desenho por <symbol>; use com <svg class="i"><use href="#i-nome"/></svg> -->
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-inicio" viewBox="0 0 24 24"><path d="M4 10.2 12 3.5l8 6.7V19a1.5 1.5 0 01-1.5 1.5h-3.8v-6H9.3v6H5.5A1.5 1.5 0 014 19z"/></symbol>
+  <symbol id="i-painel" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-coletar" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 21h16"/></symbol>
+  <symbol id="i-relogio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></symbol>
+  <symbol id="i-documento" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-grafico" viewBox="0 0 24 24"><path d="M5 21V11M12 21V4M19 21v-7M3 21h18"/></symbol>
+  <symbol id="i-carta" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></symbol>
+  <symbol id="i-lista" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="i-caixa" viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></symbol>
+  <symbol id="i-disco" viewBox="0 0 24 24"><path d="M22 12H2M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11zM6 16h.01M10 16h.01"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-pulso" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-banco" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-globo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></symbol>
+  <symbol id="i-camadas" viewBox="0 0 24 24"><path d="M12 2.5 2 7.5l10 5 10-5zM2 16.5l10 5 10-5M2 12l10 5 10-5"/></symbol>
+  <symbol id="i-atualiza" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-2.64-6.36L21 8M21 3v5h-5"/></symbol>
+  <symbol id="i-volta" viewBox="0 0 24 24"><path d="M3 12a9 9 0 102.64-6.36L3 8M3 3v5h5"/></symbol>
+  <symbol id="i-lixo" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-busca" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+  <symbol id="i-lapis" viewBox="0 0 24 24"><path d="M17 3a2.83 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+  <symbol id="i-nuvem" viewBox="0 0 24 24"><path d="M16 16l-4-4-4 4M12 12v9M20.4 18.6A5 5 0 0018 9h-1.3A8 8 0 104 16.3"/></symbol>
+  <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+  <symbol id="i-vazio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></symbol>
+  <symbol id="i-ampulheta" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3v4a5 5 0 0010 0V3M7 21v-4a5 5 0 0110 0v4"/></symbol>
+  <symbol id="i-seta-dir" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol>
+  <symbol id="i-seta-esq" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-avancar" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-sol" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-lua" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+  <symbol id="i-externo" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+</svg>
+
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<div class="fundo" aria-hidden="true"><i></i><i></i><i></i></div>
+
 <div class="app">
 <aside class="lateral">
   <div class="brand">
-    <span class="logo">⬡</span>
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.2 20.5 7.1v9.8L12 21.8l-8.5-4.9V7.1z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 7.6v8M8.6 12.3 12 15.7l3.4-3.4" fill="none" stroke="#050b07" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <div>
       <h1 title="Projeto independente e não oficial — sem vínculo com o Governo do Pará">Coletor de <b>Dados Públicos</b></h1>
       <span class="brand-sub">painel de coleta</span>
     </div>
   </div>
-  <nav class="menu" id="menu">
-    <button data-ir="painel"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> Painel</button>
-    <button data-ir="coletar"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 21h16"/></svg> Coletar</button>
-    <button data-ir="agenda"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg> Agendamentos</button>
-    <button data-ir="fontes"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg> Fontes</button>
-    <button data-ir="documentos"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg> Documentos</button>
-    <button data-ir="relatorios"><svg class="i" viewBox="0 0 24 24"><path d="M5 21V11M12 21V4M19 21v-7M3 21h18"/></svg> Relatórios</button>
-    <button data-ir="saude"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg> Saúde<span id="saude-pastilha" class="pastilha" hidden></span></button>
-    <button data-ir="envios"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> Envios e avisos</button>
+  <nav class="menu" id="menu" aria-label="Seções do painel">
+    <button type="button" data-ir="inicio"><svg class="i" aria-hidden="true"><use href="#i-inicio"/></svg><span>Início</span></button>
+    <button type="button" data-ir="painel"><svg class="i" aria-hidden="true"><use href="#i-painel"/></svg><span>Painel</span></button>
+    <button type="button" data-ir="coletar"><svg class="i" aria-hidden="true"><use href="#i-coletar"/></svg><span>Coletar</span></button>
+    <button type="button" data-ir="agenda"><svg class="i" aria-hidden="true"><use href="#i-relogio"/></svg><span>Agendamentos</span></button>
+    <button type="button" data-ir="fontes"><svg class="i" aria-hidden="true"><use href="#i-pasta"/></svg><span>Fontes</span></button>
+    <button type="button" data-ir="documentos"><svg class="i" aria-hidden="true"><use href="#i-documento"/></svg><span>Documentos</span></button>
+    <button type="button" data-ir="relatorios"><svg class="i" aria-hidden="true"><use href="#i-grafico"/></svg><span>Relatórios</span></button>
+    <button type="button" data-ir="saude"><svg class="i" aria-hidden="true"><use href="#i-pulso"/></svg><span>Saúde</span><span id="saude-pastilha" class="pastilha" hidden></span></button>
+    <button type="button" data-ir="envios"><svg class="i" aria-hidden="true"><use href="#i-carta"/></svg><span>Envios e avisos</span></button>
   </nav>
   <div class="lateral-rodape">
     <span id="versao" class="pill" title="Versão do sistema que está rodando (veja as novidades em Releases no GitHub)">–</span>
-    <span id="api-status" class="pill off">API offline</span>
+    <span id="api-status" class="pill">conectando…</span>
   </div>
 </aside>
 
 <div class="conteudo">
 <header class="topo">
-  <h2 id="titulo-view">Painel</h2>
+  <div class="topo-titulo">
+    <h2 id="titulo-view">Painel</h2>
+    <p class="topo-sub" id="sub-view"></p>
+  </div>
   <div class="header-right">
-    <label class="autorefresh">tema: <select id="tema" title="Aparência do painel"><option value="auto">automático</option><option value="claro">claro</option><option value="escuro">escuro</option></select></label>
-    <label class="autorefresh"><input type="checkbox" id="autorefresh" checked> atualizar sozinho (5s)</label>
+    <label class="autorefresh" title="Recarrega os números e as tabelas a cada 5 segundos. Desligado, a tela fica parada."><input type="checkbox" id="autorefresh" class="switch" role="switch" checked><span>atualizar sozinho <small>(5s)</small></span></label>
+    <div class="seg" id="tema" role="radiogroup" aria-label="Aparência do painel">
+      <label title="Automático: segue o sistema"><input type="radio" name="tema" value="auto" checked><span class="seg-b"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="so-leitor">Tema automático</span></label>
+      <label title="Tema claro"><input type="radio" name="tema" value="claro"><span class="seg-b"><svg class="i" aria-hidden="true"><use href="#i-sol"/></svg></span><span class="so-leitor">Tema claro</span></label>
+      <label title="Tema escuro"><input type="radio" name="tema" value="escuro"><span class="seg-b"><svg class="i" aria-hidden="true"><use href="#i-lua"/></svg></span><span class="so-leitor">Tema escuro</span></label>
+    </div>
   </div>
 </header>
 
-<main>
-  <section class="cards" id="overview-cards" data-view="painel">
-    <div class="card card-agora" id="card-agora" title="O que o sistema está baixando neste momento">
-      <span class="card-ico t-verde"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 21h16"/></svg></span>
-      <span class="card-label">Coleta agora</span>
-      <span class="card-value small" id="agora-titulo">–</span>
-      <span class="card-sub" id="agora-detalhe"></span>
-      <div class="bar" id="agora-barra" hidden><div class="bar-fill" id="agora-barra-fill"></div></div>
-    </div>
-    <div class="card" title="Coletas que você pôs na fila automática (Dados abertos → Pôr na fila). Rodam uma por vez, sozinhas.">
-      <span class="card-ico t-agua"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg></span>
-      <span class="card-label">Fila de coletas</span>
-      <span class="card-value small" id="fila-resumo">–</span>
-      <span class="card-sub" id="fila-detalhe"></span>
-    </div>
-    <div class="card" title="Arquivos (PDF e CSV) guardados no servidor">
-      <span class="card-ico t-verde"><svg class="i" viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg></span>
-      <span class="card-label">Arquivos guardados</span>
-      <span class="card-value" id="guardado-n">–</span>
-      <span class="card-sub" id="guardado-tam"></span>
-      <a class="mini" id="link-arquivos" href="http://localhost:8001" target="_blank" rel="noopener" title="Abre a página com as pastas e arquivos (precisa do atalho abrir-painel-servidor aberto)">ver arquivos</a>
-    </div>
-    <div class="card" title="Espaço que ainda sobra no disco onde os arquivos ficam">
-      <span class="card-ico t-azul"><svg class="i" viewBox="0 0 24 24"><path d="M22 12H2M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11zM6 16h.01M10 16h.01"/></svg></span>
-      <span class="card-label">Espaço livre</span>
-      <span class="card-value" id="espaco-livre">–</span>
-      <span class="card-sub" id="espaco-aviso"></span>
-    </div>
-    <div class="card" title="Arquivos baixados e falhas nas últimas 24 horas — mostra se o sistema está trabalhando">
-      <span class="card-ico t-agua"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
-      <span class="card-label">Últimas 24h</span>
-      <span class="card-value small" id="docs-24h">–</span>
-    </div>
-    <div class="card warn" title="Partes que não deram certo (link quebrado, arquivo que não é PDF, erro da API). Órgão sem dados no período NÃO conta como falha.">
-      <span class="card-ico t-laranja"><svg class="i" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0zM12 9v4M12 17h.01"/></svg></span>
-      <span class="card-label">Falhas</span>
-      <span class="card-value" id="docs-fail">–</span>
-      <span class="card-sub" id="falhas-detalhe"></span>
-      <button id="btn-falhas" class="mini" title="Mostra o motivo de cada falha e permite tentar de novo ou descartar">ver e resolver</button>
-    </div>
-  </section>
-  <details class="tecnico" data-view="painel">
-    <summary>detalhes técnicos</summary>
-    <span title="Páginas e listas a descobrir (sobe por segundos no início de cada coleta)">Fila de descoberta: <b id="q-discovery">–</b></span>
-    <span title="Partes da coleta atual esperando para baixar. Em 0 NÃO quer dizer que acabou: veja 'Coleta agora'.">Fila de download: <b id="q-download">–</b></span>
-    <span title="Partes que esgotaram as 5 tentativas automáticas">Fila de erros: <b id="q-dead">–</b></span>
-    <span>Tarefas rodando: <b id="jobs-running">–</b></span>
-    <span title="Partes em que o órgão não publicou nada no período (normal, não é erro)">Sem dados: <b id="sem-dados">–</b></span>
-  </details>
+<main id="conteudo" tabindex="-1">
 
-  <section class="panel" id="falhas-box" data-view="painel" hidden>
-    <div class="panel-header">
-      <h2>Falhas</h2>
-      <span class="nowrap">
-        <button id="falhas-refazer" class="primary" title="Tenta de novo tudo o que pode dar certo (links quebrados e arquivos que não são PDF ficam de fora). Vira uma tarefa com barra de progresso.">↻ Tentar de novo o que dá</button>
-        <button id="falhas-descartar-perm" title="Tira da lista os links quebrados e arquivos que não são PDF — não adianta tentar de novo">🗑 Descartar links quebrados</button>
-        <button id="falhas-fechar" class="mini">fechar</button>
-      </span>
-    </div>
-    <p class="hint" id="falhas-resumo"></p>
-    <table>
-      <thead><tr><th>Fonte</th><th>Motivo</th><th style="text-align:right">Qtd</th><th>Exemplo</th><th></th></tr></thead>
-      <tbody id="falhas-tbody"></tbody>
-    </table>
-  </section>
+  <!-- ===================== INICIO ===================== -->
+  <!-- .cena: um desenho so (cena.js), preso na tela enquanto os textos passam por cima.
+       Os blocos de baixo (bento) mostram o estado de cada secao; inicio.js preenche tudo com dados da API. -->
+  <section class="vista inicio" data-view="inicio">
+    <div class="cena" id="cena">
+      <div class="cena-fixa" aria-hidden="true">
+        <div class="cena-palco">
+          <canvas id="cena-mapa" data-mapa="mapa-para.json?v=1"></canvas>
+          <div class="cena-fontes" id="cena-fontes"></div>
+          <div class="vidro cena-dica" id="cena-dica"><b></b><span></span></div>
+        </div>
+      </div>
 
-  <section class="panel" id="prog-tarefas" data-view="painel" hidden>
-    <h2>Progresso das tarefas</h2>
-    <div id="prog-geral" hidden>
-      <div class="prog-resumo"><span id="prog-geral-txt">–</span></div>
-      <div class="barra-linha"><div class="bar big"><div class="bar-fill" id="prog-geral-bar" style="width:0%"></div></div><span class="bar-pct" id="prog-geral-pct">0%</span></div>
-    </div>
-    <div id="prog-tarefas-lista"></div>
-  </section>
+      <div class="abertura">
+        <div class="abertura-texto" data-prof="-0.14">
+          <h3 class="abertura-titulo" data-palavras>Dados públicos do Pará, prontos para usar.</h3>
+          <p class="abertura-sub">O coletor visita portais, APIs e planilhas dos órgãos, confere cada arquivo e guarda tudo em pastas por fonte e ano.</p>
+          <div class="abertura-acoes">
+            <button type="button" class="cta" data-ir="coletar">Nova coleta<span class="cta-seta" aria-hidden="true"><svg class="i"><use href="#i-avancar"/></svg></span></button>
+            <button type="button" class="botao-vidro" data-ir="painel">Ver o painel</button>
+          </div>
+        </div>
+        <div class="vidro cartao-solto solto-agora" data-prof="0.1">
+          <span class="sinal" id="ini-sinal" aria-hidden="true"></span>
+          <div>
+            <b id="ini-agora"><span class="osso" style="--l:9em"></span></b>
+            <span class="solto-sub" id="ini-agora-det"><span class="osso" style="--l:12em"></span></span>
+            <div class="bar" id="ini-barra" hidden><div class="bar-fill andando" id="ini-barra-fill"></div></div>
+          </div>
+        </div>
+        <div class="vidro cartao-solto solto-arquivos" data-prof="0.26">
+          <div class="solto-cab"><b>Últimos arquivos</b><button type="button" class="link" data-ir="documentos">ver todos</button></div>
+          <ul class="solto-lista" id="ini-arquivos" aria-busy="true">
+            <li><span class="osso" style="--l:86%"></span></li><li><span class="osso" style="--l:72%"></span></li><li><span class="osso" style="--l:80%"></span></li>
+          </ul>
+        </div>
+      </div>
 
-  <section class="panel" data-view="coletar">
-    <h2>▶ Iniciar raspagem</h2>
-    <div class="start-form">
-      <div id="secretaria-checks" class="checks">carregando…</div>
-      <div class="start-actions">
-        <label title="Ignora páginas já visitadas e reprocessa tudo do zero"><input type="checkbox" id="force"> forçar raspagem completa</label>
-        <label title="Vazio = usa a profundidade cadastrada na secretaria (ou o padrão do sistema)">profundidade: <input type="number" id="max-depth" placeholder="padrão" min="0" max="10" style="width:70px"></label>
-        <label id="anos-diario" hidden title="Anos do Diário Oficial a baixar">anos do diário: <input type="number" id="ano-ini" min="2008" max="2100" style="width:80px"> até <input type="number" id="ano-fim" min="2008" max="2100" style="width:80px"></label>
-        <button id="btn-start" class="primary">Iniciar tarefa</button>
+      <div class="frase"><p data-palavras>Cada órgão publica do seu jeito: um PDF no portal, uma planilha dentro de um zip, uma tabela na página, uma API. O coletor guarda o caminho de cada um e volta lá sozinho.</p></div>
+
+      <div class="caminho">
+        <h3 class="so-leitor">O caminho de um dado</h3>
+        <span class="trilho" aria-hidden="true"><i class="trilho-feito"></i></span>
+        <ol>
+          <li class="passo-cena"><div class="vidro passo-texto">
+            <h4>Encontrar</h4>
+            <p>Você cadastra o endereço uma vez. Nos portais, o robô segue os links até achar os PDFs. Nas APIs e nas tabelas, ele lê página por página.</p>
+            <p class="passo-vivo" id="ini-vivo-fontes"><span class="osso" style="--l:10em"></span></p>
+          </div></li>
+          <li class="passo-cena"><div class="vidro passo-texto">
+            <h4>Baixar</h4>
+            <p>Cada arquivo é conferido quando chega. Se o site cair, o sistema espera e tenta de novo, até cinco vezes. O que já veio não é baixado outra vez.</p>
+            <p class="passo-vivo" id="ini-vivo-arquivos"><span class="osso" style="--l:13em"></span></p>
+          </div></li>
+          <li class="passo-cena"><div class="vidro passo-texto">
+            <h4>Organizar</h4>
+            <p>Tabela de página, JSON e planilha viram CSV, uma linha por registro. Dá para filtrar na origem e ficar só com os municípios do Pará.</p>
+            <p class="passo-vivo">144 municípios, pelo código do IBGE</p>
+          </div></li>
+          <li class="passo-cena"><div class="vidro passo-texto">
+            <h4>Entregar</h4>
+            <p>Os arquivos ficam em pastas, prontos para abrir. Um clique envia ao Google Drive só o que ainda não está lá. O relatório do que entrou e do que falta sai em CSV, Excel ou PDF.</p>
+            <p class="passo-vivo"><button type="button" class="link" data-ir="relatorios">Abrir os relatórios</button></p>
+          </div></li>
+        </ol>
       </div>
     </div>
-    <div id="start-result" class="result"></div>
-  </section>
 
-  <section class="panel" data-view="coletar">
-    <h2>▤ Dados abertos — transparência</h2>
-    <div class="start-form">
-      <div class="folha-periodo">
-        <label>dataset: <select id="folha-dataset">
-          <option value="*">— todos os datasets —</option>
-          <option value="folha">folha de pagamento</option>
-          <option value="despesas">despesas (execução orçamentária)</option>
-          <option value="empenhos">notas de empenho</option>
-          <option value="receitas">receitas públicas</option>
-          <option value="diarias">diárias de viagem</option>
-          <option value="transf_recursos">transferência de recursos</option>
-          <option value="suprimento">suprimento de fundos</option>
-          <option value="obras">obras públicas</option>
-          <option value="areas">áreas temáticas</option>
-          <option value="bens_moveis">bens móveis (patrimônio)</option>
-          <option value="bens_imoveis">bens imóveis (inventário)</option>
-          <option value="transf_voluntarias">convênios (instrumentos)</option>
-          <option value="licitacoes">licitações (de convênios)</option>
-          <option value="pncp_contratos">contratos — PNCP</option>
-          <option value="tjpa_folha">folha — TJPA (Tribunal de Justiça)</option>
-          <option value="tjpa_licitacoes">licitações — TJPA (Tribunal de Justiça)</option>
-          <option value="tjpa_empenhos">empenhos — TJPA, FRJ e FRC (Judiciário)</option>
-          <option value="dpepa_folha">folha — Defensoria (DPE-PA)</option>
-          <option value="dpepa_despesas">despesas por empenho — Defensoria (DPE-PA)</option>
-          <option value="dpepa_receitas">receitas previstas — Defensoria (DPE-PA)</option>
-          <option value="dpepa_licitacoes">licitações — Defensoria (DPE-PA)</option>
-          <option value="dpepa_convenios">convênios — Defensoria (DPE-PA)</option>
-          <option value="dpepa_contratos">contratos — Defensoria (DPE-PA)</option>
-          <option value="alepa_folha">folha — ALEPA (Assembleia Legislativa)</option>
-          <option value="alepa_quadro_pessoal">quadro de pessoal — ALEPA</option>
-          <option value="alepa_estagiarios">estagiários — ALEPA</option>
-          <option value="alepa_diarias">diárias — ALEPA</option>
-          <option value="alepa_receitas">receitas (repasses recebidos) — ALEPA</option>
-          <option value="alepa_despesas">despesas por empenho — ALEPA (Assembleia Legislativa)</option>
-          <option value="alepa_pagamentos">pagamentos em ordem cronológica — ALEPA</option>
-          <option value="alepa_verba_indenizatoria">verba indenizatória dos deputados — ALEPA</option>
-          <option value="alepa_diarias_deputados">diárias dos deputados — ALEPA</option>
-          <option value="alepa_contratos">contratos — ALEPA</option>
-          <option value="alepa_licitacoes">licitações — ALEPA</option>
-          <option value="alepa_terceirizados">terceirizados — ALEPA</option>
-          <option value="alepa_obras">obras — ALEPA</option>
-          <option value="tcm_folha">folha — TCM-PA (Tribunal de Contas dos Municípios)</option>
-          <option value="tcm_empenhos">notas de empenho — TCM-PA</option>
-          <option value="tcm_despesas">despesas por empenho — TCM-PA</option>
-          <option value="tcm_diarias">diárias — TCM-PA</option>
-          <option value="tcm_pagamentos">pagamentos em ordem cronológica — TCM-PA</option>
-          <option value="tcm_receitas">receitas — TCM-PA</option>
-          <option value="mppa_folha">folha — MPPA (Ministério Público)</option>
-          <option value="mppa_empenhos">empenhos e pagamentos por favorecido — MPPA</option>
-          <option value="mppa_pagamentos">pagamentos em ordem cronológica — MPPA</option>
-          <option value="mppa_diarias">diárias e passagens — MPPA</option>
-          <option value="mppa_despesas">despesas por classificação orçamentária — MPPA</option>
-          <option value="mppa_receitas">receitas próprias — MPPA</option>
-          <option value="empenhos_ug">empenhos por unidade gestora (fundos e encargos)</option>
-          <option value="despesas_ug">despesas por unidade gestora (fundos e encargos)</option>
-          <option value="sigplan_convenios_entidades">SIGPLAN — convênios e repasses com entidades</option>
-          <option value="sigplan_convenios_prefeituras">SIGPLAN — convênios e repasses com prefeituras</option>
-          <option value="sigplan_convenios_pref_obras">SIGPLAN — convênios e repasses com prefeituras — obras</option>
-          <option value="sigplan_convenios_pref_obras_sf">SIGPLAN — convênios e repasses com prefeituras — obras (sem função)</option>
-          <option value="sigplan_acoes">SIGPLAN — ações previstas e realizadas</option>
-          <option value="sigplan_invest_obras">SIGPLAN — investimentos realizados — obras</option>
-          <option value="sigplan_invest_obras_sf">SIGPLAN — investimentos realizados — obras (sem função)</option>
-          <option value="sigplan_invest_equipamentos">SIGPLAN — investimentos realizados — equipamentos</option>
-          <option value="sigplan_programas_ano">SIGPLAN — valores previstos e realizados por programa — ano</option>
-          <option value="sigplan_programas_ppa">SIGPLAN — valores previstos e realizados por programa — PPA</option>
-          <option value="diario_oficial">Diário Oficial do Estado (IOEPA)</option>
-          <option value="datasus_sim">DATASUS — mortalidade (SIM)</option>
-          <option value="datasus_sinasc">DATASUS — nascidos vivos (SINASC)</option>
-          <option value="datasus_sih">DATASUS — internações do SUS (SIH)</option>
-          <option value="datasus_cnes_st">DATASUS — CNES: estabelecimentos de saúde</option>
-          <option value="datasus_cnes_lt">DATASUS — CNES: leitos</option>
-          <option value="datasus_cnes_eq">DATASUS — CNES: equipamentos</option>
-          <option value="datasus_cnes_pf">DATASUS — CNES: profissionais (sem dados pessoais)</option>
-          <option value="datasus_cnes_sr">DATASUS — CNES: serviços especializados</option>
-          <option value="datasus_cnes_ep">DATASUS — CNES: equipes</option>
-          <option value="datasus_cnes_hb">DATASUS — CNES: habilitações</option>
-          <option value="datasus_sia_pa">DATASUS — SIA: produção ambulatorial (muito grande)</option>
-          <option value="ibge_censo2022">IBGE — Censo 2022 (microdados)</option>
-          <option value="ibge_censo2010">IBGE — Censo 2010 (microdados)</option>
-          <option value="ibge_pnadc">IBGE — PNAD Contínua trimestral (microdados)</option>
-          <option value="ibge_pnadc_doc">IBGE — PNAD Contínua (documentação)</option>
-          <option value="inep_censo_escolar">INEP — Censo Escolar (microdados)</option>
-          <option value="inep_censo_superior">INEP — Censo da Educação Superior (microdados)</option>
-          <option value="inep_enem">INEP — ENEM (microdados, grande)</option>
-          <option value="inep_saeb">INEP — Saeb (microdados)</option>
-          <option value="inep_enade">INEP — Enade (microdados)</option>
-          <option value="inep_encceja">INEP — Encceja (microdados)</option>
-          <option value="inep_outros">INEP — ANA, IDD, PNERA, TALIS, ENEM por escola</option>
-          <option value="inep_documentos">INEP — documentos e dicionários</option>
-        </select></label>
-        <label>de: <select id="folha-de"></select></label>
-        <label>até: <select id="folha-ate"></select></label>
-        <label title="Baixa de novo mesmo se já coletado"><input type="checkbox" id="folha-force"> recoletar</label>
-      </div>
-      <div class="folha-orgaos">
-        <label><input type="checkbox" id="folha-todos" checked> <b>todos os órgãos</b></label>
-        <details id="folha-orgaos-box">
-          <summary>ou selecione órgãos específicos</summary>
-          <div id="folha-orgaos-checks" class="checks">carregando…</div>
-        </details>
-      </div>
-      <div class="start-actions">
-        <button id="btn-folha" class="primary">Coletar</button>
-        <button id="btn-fila" title="Põe na fila automática: as coletas rodam uma de cada vez, sozinhas, na ordem">➕ Pôr na fila (uma por vez)</button>
-        <span class="hint">gera um CSV por mês em downloads/&lt;dataset&gt;/&lt;ano&gt;/&lt;mês&gt;/</span>
+    <div class="inicio-bloco">
+      <h3 class="inicio-titulo">Por onde começar</h3>
+      <div class="bento" data-luz>
+        <div class="bloco b-coletar">
+          <span class="favo" aria-hidden="true"></span>
+          <h4><a href="#coletar" data-ir="coletar">Coletar</a></h4>
+          <p>Escolha uma base já conferida ou cadastre um site novo. Dá para testar e ver as colunas antes de salvar.</p>
+          <ul class="leque" id="ini-bases" aria-busy="true"><li><span class="osso" style="--l:70%"></span></li><li><span class="osso" style="--l:60%"></span></li><li><span class="osso" style="--l:75%"></span></li></ul>
+        </div>
+        <div class="bloco b-fontes">
+          <h4><a href="#fontes" data-ir="fontes">Fontes</a></h4>
+          <p id="ini-fontes-n"><span class="osso" style="--l:9em"></span></p>
+          <div class="siglas" id="ini-siglas" aria-busy="true"><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:7em"></span><span class="osso ficha" style="--l:4em"></span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:5em"></span></div>
+        </div>
+        <div class="bloco b-painel">
+          <h4><a href="#painel" data-ir="painel">Painel</a></h4>
+          <p id="ini-painel"><span class="osso" style="--l:8em"></span></p>
+          <p class="bloco-numero" id="ini-falhas"><span class="osso" style="--l:2.4em"></span></p>
+        </div>
+        <div class="bloco b-agenda">
+          <h4><a href="#agenda" data-ir="agenda">Agendamentos</a></h4>
+          <p id="ini-agenda"><span class="osso" style="--l:16em"></span></p>
+          <div class="regua" id="ini-regua" aria-hidden="true"></div>
+        </div>
+        <div class="bloco b-documentos">
+          <h4><a href="#documentos" data-ir="documentos">Documentos</a></h4>
+          <p id="ini-docs-n"><span class="osso" style="--l:9em"></span></p>
+          <div class="mosaico" id="ini-mosaico" aria-hidden="true"></div>
+          <p class="legenda" id="ini-mosaico-leg"></p>
+        </div>
+        <div class="bloco b-relatorios">
+          <h4><a href="#relatorios" data-ir="relatorios">Relatórios</a></h4>
+          <p>O que veio e o que falta, por dado e por órgão.</p>
+          <div class="fatias" id="ini-fatias" aria-hidden="true"></div>
+          <p class="legenda" id="ini-cobertura"><span class="osso" style="--l:10em"></span></p>
+        </div>
+        <div class="bloco b-envios">
+          <h4><a href="#envios" data-ir="envios">Envios e avisos</a></h4>
+          <ul class="estados">
+            <li><svg class="i" aria-hidden="true"><use href="#i-carta"/></svg><span>E-mail</span><b id="ini-email"><span class="osso" style="--l:5em"></span></b></li>
+            <li><svg class="i" aria-hidden="true"><use href="#i-nuvem"/></svg><span>Google Drive</span><b id="ini-drive"><span class="osso" style="--l:6em"></span></b></li>
+          </ul>
+        </div>
       </div>
     </div>
-    <div id="folha-result" class="result"></div>
-    <div id="fila-box" hidden>
-      <h3>Fila automática <span class="hint">— roda uma coleta por vez e passa sozinha para a próxima</span>
-        <button id="fila-limpar" class="mini" title="Tira da lista as coletas que já terminaram">limpar terminadas</button>
-        <button id="fila-esvaziar" class="mini" title="Tira da fila tudo o que ainda não começou">esvaziar fila</button></h3>
-      <table><thead><tr><th>#</th><th>Dataset</th><th>Período</th><th>Órgãos</th><th>Situação</th><th></th></tr></thead>
-        <tbody id="fila-tbody"></tbody></table>
-      <div class="pagination" id="fila-pag" hidden><button class="mini" id="fila-ant">‹ anterior</button><span id="fila-pag-info"></span><button class="mini" id="fila-prox">próximo ›</button></div>
+
+    <div class="assinatura">
+      <p class="assinatura-nome" id="assinatura" role="img" aria-label="Dados Públicos"><span aria-hidden="true">Dados Públicos</span></p>
+      <p class="assinatura-nota">Projeto independente e não oficial, sem vínculo com o Governo do Pará. Mapa feito com a malha municipal do IBGE.</p>
     </div>
   </section>
 
-  <section class="panel" id="rel-cobertura" data-view="relatorios">
-    <div class="panel-header rel-cab">
-      <h2>Relatório de coletas — o que foi baixado e o que não foi</h2>
-      <div class="filters">
-        <select id="rel-dataset" title="Tipo de dado"><option value="">Todos os dados</option></select>
-        <input id="rel-orgao" placeholder="órgão (parte do nome)" style="width:170px">
-        <select id="rel-ano" title="Ano"><option value="">Todos os anos</option></select>
-        <select id="rel-sit" title="Situação">
-          <option value="">Todas as situações</option>
-          <option value="problema">Só o que tem problema</option>
-          <option value="FAILED">Com falha</option>
-          <option value="PENDING">Pendente</option>
-          <option value="lacunas">Com meses faltando</option>
-          <option value="SEM_DADOS">Sem dados na fonte</option>
-          <option value="SUCCESS">Com dados</option>
-        </select>
-        <button id="rel-atualizar" class="mini">atualizar</button>
-        <span class="hint">baixar:</span> <a id="rel-csv" class="mini" href="#" title="Planilha simples (CSV)">CSV</a> <a id="rel-xlsx" class="mini" href="#" title="Excel (.xlsx), com filtros e cores">Excel</a> <a id="rel-pdf" class="mini" href="#" title="PDF em texto: o que temos, o que não temos e o motivo">PDF</a> <a id="rel-pdf_orgaos" class="mini" href="#" title="PDF com a tabela de cada órgão e o que foi coletado">PDF por órgão</a>
+  <!-- ===================== PAINEL ===================== -->
+  <section class="vista" data-view="painel">
+    <!-- blocos do painel: "Coleta agora" ocupa duas linhas; "Ultimas tarefas" fecha a grade de ponta a ponta.
+         data-luz: a borda acende perto do ponteiro e o bloco se inclina (efeitos.js) -->
+    <div class="cards" id="overview-cards" data-luz>
+      <div class="card card-agora" id="card-agora" title="O que o sistema está baixando neste momento">
+        <span class="favo" aria-hidden="true"></span>
+        <div class="card-topo"><span class="card-ico"><svg class="i" aria-hidden="true"><use href="#i-coletar"/></svg></span><span class="card-label">Coleta agora</span></div>
+        <div class="card-txt">
+          <span class="card-value small" id="agora-titulo">–</span>
+          <span class="card-sub" id="agora-detalhe"></span>
+          <div class="bar" id="agora-barra" hidden><div class="bar-fill andando" id="agora-barra-fill"></div></div>
+        </div>
+        <div class="card-acao">
+          <button type="button" class="cta" data-ir="coletar">Nova coleta<span class="cta-seta" aria-hidden="true"><svg class="i"><use href="#i-avancar"/></svg></span></button>
+        </div>
+      </div>
+      <div class="card" title="Arquivos (PDF e CSV) guardados no servidor">
+        <div class="card-topo"><span class="card-ico t-verde"><svg class="i" aria-hidden="true"><use href="#i-caixa"/></svg></span><span class="card-label">Arquivos guardados</span></div>
+        <span class="card-value" id="guardado-n">–</span>
+        <span class="card-sub"><span id="guardado-tam"></span><a id="link-arquivos" href="http://localhost:8001" target="_blank" rel="noopener" title="Abre a página com as pastas e arquivos (precisa do atalho abrir-painel-servidor aberto)">ver arquivos<svg class="i" aria-hidden="true"><use href="#i-externo"/></svg></a></span>
+      </div>
+      <div class="card warn" id="card-falhas" title="Partes que não deram certo (link quebrado, arquivo que não é PDF, erro da API). Órgão sem dados no período NÃO conta como falha.">
+        <div class="card-topo"><span class="card-ico t-laranja"><svg class="i" aria-hidden="true"><use href="#i-alerta"/></svg></span><span class="card-label">Falhas</span></div>
+        <span class="card-value" id="docs-fail">–</span>
+        <span class="card-sub" id="falhas-detalhe"></span>
+        <button type="button" id="btn-falhas" class="mini" hidden title="Mostra o motivo de cada falha e permite tentar de novo ou descartar">ver e resolver</button>
+      </div>
+      <div class="card" title="Coletas que você pôs na fila automática (Dados abertos → Pôr na fila). Rodam uma por vez, sozinhas.">
+        <div class="card-topo"><span class="card-ico t-agua"><svg class="i" aria-hidden="true"><use href="#i-camadas"/></svg></span><span class="card-label">Fila de coletas</span></div>
+        <span class="card-value small" id="fila-resumo">–</span>
+        <span class="card-sub" id="fila-detalhe"></span>
+      </div>
+      <div class="card" title="Espaço que ainda sobra no disco onde os arquivos ficam">
+        <div class="card-topo"><span class="card-ico t-azul"><svg class="i" aria-hidden="true"><use href="#i-disco"/></svg></span><span class="card-label">Espaço livre</span></div>
+        <span class="card-value" id="espaco-livre">–</span>
+        <span class="card-sub" id="espaco-aviso"></span>
+      </div>
+      <div class="card card-ritmo">
+        <div class="ritmo-txt" title="Arquivos baixados e falhas nas últimas 24 horas — mostra se o sistema está trabalhando">
+          <div class="card-topo"><span class="card-ico t-verde"><svg class="i" aria-hidden="true"><use href="#i-pulso"/></svg></span><span class="card-label">Últimas 24 horas</span></div>
+          <span class="card-value small" id="docs-24h">–</span>
+        </div>
+        <div class="ritmo-grafico">
+          <div class="ritmo-cab">
+            <span class="ritmo-legenda" id="ritmo-legenda">Arquivos baixados em cada uma das últimas tarefas</span>
+            <span class="legenda" id="ritmo-cores"></span>
+          </div>
+          <div class="ritmo" id="ritmo" role="img" aria-labelledby="ritmo-legenda" aria-describedby="ritmo-resumo"></div>
+          <span class="so-leitor" id="ritmo-resumo"></span>
+        </div>
       </div>
     </div>
-    <div id="rel-resumo" class="hint">carregando…</div>
-    <div class="tabela-rolavel"><table>
-      <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th title="O portal não publica esse mês/ano para o órgão (não é erro)">Sem dados</th><th title="Tentou e não conseguiu: dá para refazer">Falharam</th><th>Pendentes</th><th title="Meses/anos entre o primeiro e o último coletados que nunca foram tentados">Faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
-      <tbody id="rel-tbody"><tr><td colspan="10" class="empty">carregando…</td></tr></tbody>
-    </table></div>
-    <p class="hint">"Sem dados na fonte" = o portal não publica aquele mês/ano para o órgão (não é erro). "Falharam" = tentou e não conseguiu: dá para refazer. "Meses faltando" = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
-  </section>
 
-  <section class="panel" id="saude-fontes" data-view="saude">
-    <div class="panel-header">
-      <h2>Fontes — o sistema testa todas uma vez por semana</h2>
-      <div class="filters">
-        <button id="saude-testar" class="primary" title="Testa agora todos os dados e portais: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados. Leva alguns minutos.">↻ Testar agora</button>
-      </div>
-    </div>
-    <p class="hint" id="saude-resumo">carregando…</p>
-    <div class="tabela-rolavel"><table>
-      <thead><tr><th>Fonte</th><th>Situação</th><th>Detalhe</th><th>Testada em</th><th>Nesta situação desde</th></tr></thead>
-      <tbody id="saude-tbody"><tr><td colspan="5" class="empty">carregando…</td></tr></tbody>
-    </table></div>
-    <p class="hint">Um teste que encontra problema (site fora do ar, lista vazia, link que dá 404) vira uma ocorrência e, se o e-mail estiver configurado em <button class="mini" data-ir="envios">Envios e avisos</button>, um aviso.</p>
-  </section>
-
-  <section class="panel" id="saude-ocorrencias" data-view="saude">
-    <div class="panel-header"><h2>Ocorrências recentes</h2></div>
-    <p class="hint" id="saude-email"></p>
-    <div id="saude-lista" class="saude-lista"><p class="empty">carregando…</p></div>
-  </section>
-
-  <section class="panel" id="auto-box" data-view="agenda">
-    <div class="panel-header">
-      <h2>🔄 Atualização automática dos dados abertos</h2>
-      <label class="ag-ligar"><input id="auto-ativa" type="checkbox"> Atualizar sozinho</label>
-    </div>
-    <p class="hint" id="auto-estado">verificando…</p>
-
-    <div class="ag-config">
-      <label>Frequência padrão
-        <select id="auto-freq">
-          <option value="diaria">todo dia</option>
-          <option value="semanal">toda segunda-feira</option>
-          <option value="mensal" selected>todo dia 1 do mês</option>
-        </select>
-      </label>
-      <label>Horário (Belém)
-        <input id="auto-hora" type="time" value="03:00">
-      </label>
-      <p class="hint">Cada dado pode ter a sua frequência: escolha ao lado dele ou deixe “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia. A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button class="mini" data-ir="fontes">Fontes</button>.</p>
-    </div>
-
-    <div class="ag-barra">
-      <span class="ag-titulo">Dados a atualizar</span>
-      <span class="ag-botoes">
-        <button id="auto-todos" class="mini">marcar todos</button>
-        <button id="auto-nenhum" class="mini">desmarcar todos</button>
-        <button id="auto-sugestao" class="mini" title="Marca como “todo dia” os dados que se movimentam no dia a dia">aplicar sugestão</button>
-      </span>
-    </div>
-    <div id="auto-lista" class="ag-lista"></div>
-
-    <div class="ag-rodape">
-      <button id="auto-salvar" class="primary">Salvar</button>
-      <span class="hint">Cada atualização entra na fila de coletas (uma por vez) e confere o mês anterior e o atual dos dados marcados. O que já foi baixado é pulado.</span>
-    </div>
-  </section>
-
-  <section class="panel" id="aviso-box" data-view="envios">
-    <h2>✉ Aviso por e-mail de arquivos novos</h2>
-    <p class="hint" id="aviso-estado">verificando…</p>
-    <div class="start-form">
-      <label>E-mails que recebem o aviso (separe por vírgula):
-        <input id="aviso-dest" type="text" placeholder="um@exemplo.com, dois@exemplo.com, tres@exemplo.com" style="width:100%;max-width:640px">
-      </label>
-      <label>Endereço do painel (para os links do e-mail):
-        <input id="aviso-url" type="url" placeholder="http://servidor:8000" style="width:100%;max-width:640px">
-      </label>
-      <details id="aviso-smtp">
-        <summary>Conta que envia os e-mails (SMTP)</summary>
-        <label>Servidor: <input id="aviso-host" type="text" placeholder="smtp.gmail.com"></label>
-        <label>Porta: <input id="aviso-porta" type="number" value="587" style="width:80px"></label>
-        <label>Usuário: <input id="aviso-user" type="text" autocomplete="off"></label>
-        <label>Senha: <input id="aviso-senha" type="password" autocomplete="new-password" placeholder="(deixe vazio para manter a atual)"></label>
-        <label>Remetente (opcional): <input id="aviso-rem" type="text" placeholder="igual ao usuário"></label>
-        <p class="hint">Gmail: use uma <b>senha de app</b> (Conta Google → Segurança → Senhas de app), não a senha normal.</p>
-      </details>
-      <label><input id="aviso-ativa" type="checkbox"> Avisar quando chegarem arquivos novos</label>
-      <div class="start-actions">
-        <button id="aviso-salvar" class="primary">Salvar</button>
-        <button id="aviso-testar">Enviar e-mail de teste</button>
-        <span class="hint">um e-mail por coleta, com a lista e o link de cada arquivo · só vale para o que chegar depois de ativar</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel" id="drive-box" data-view="envios">
-    <h2>☁ Enviar para o Google Drive</h2>
-    <p class="hint" id="drive-estado">verificando…</p>
-    <div class="start-form" id="drive-form">
-      <label>Link da pasta do Drive:
-        <input id="drive-link" type="url" placeholder="https://drive.google.com/drive/folders/..." style="width:100%;max-width:640px">
-      </label>
-      <label>O que enviar:
-        <select id="drive-origem"><option value="">todos os arquivos</option></select>
-      </label>
-      <div class="start-actions">
-        <button id="drive-enviar" class="primary">☁ Enviar para o Drive</button>
-        <span class="hint">roda no servidor (pode fechar o painel) · só envia o que ainda não está na pasta · o espaço usado é o da conta conectada</span>
-      </div>
-    </div>
-    <details id="drive-conexao">
-      <summary>Conectar conta Google (uma vez)</summary>
-      <ol class="hint" style="margin:8px 0 8px 18px;line-height:1.7">
-        <li>No seu computador, baixe o <b>rclone</b> em <a href="https://rclone.org/downloads/" target="_blank" rel="noopener">rclone.org/downloads</a> (Windows, “Intel/AMD 64 Bit”) e descompacte.</li>
-        <li>Na pasta descompactada, abra o PowerShell e rode: <code>.\rclone.exe authorize "drive"</code></li>
-        <li>O navegador abre: entre com a conta Google onde os arquivos devem ficar e autorize.</li>
-        <li>Volte ao PowerShell, copie o código que apareceu (começa com <code>{"access_token"</code> e termina em <code>}</code>) e cole abaixo.</li>
-      </ol>
-      <textarea id="drive-token" rows="3" style="width:100%;max-width:640px" placeholder='{"access_token":"...","refresh_token":"...",...}'></textarea>
-      <div class="start-actions" style="margin-top:8px">
-        <button id="drive-conectar">Conectar</button>
-        <button id="drive-desconectar" class="mini" hidden>desconectar a conta</button>
+    <details class="tecnico">
+      <summary>detalhes técnicos</summary>
+      <div class="tecnico-itens">
+        <span title="Páginas e listas a descobrir (sobe por segundos no início de cada coleta)">Fila de descoberta <b id="q-discovery">–</b></span>
+        <span title="Partes da coleta atual esperando para baixar. Em 0 NÃO quer dizer que acabou: veja 'Coleta agora'.">Fila de download <b id="q-download">–</b></span>
+        <span title="Partes que esgotaram as 5 tentativas automáticas">Fila de erros <b id="q-dead">–</b></span>
+        <span>Tarefas rodando <b id="jobs-running">–</b></span>
+        <span title="Partes em que o órgão não publicou nada no período (normal, não é erro)">Sem dados <b id="sem-dados">–</b></span>
       </div>
     </details>
+
+    <section class="panel" id="falhas-box" hidden>
+      <header class="panel-header com-fechar">
+        <div class="panel-titulo">
+          <span class="panel-ico t-laranja"><svg class="i" aria-hidden="true"><use href="#i-alerta"/></svg></span>
+          <div>
+            <h3>Falhas</h3>
+            <p class="panel-desc" id="falhas-resumo"></p>
+          </div>
+        </div>
+        <button type="button" id="falhas-fechar" class="icone" title="Fechar" aria-label="Fechar a lista de falhas"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="barra-filtros">
+        <div class="panel-acoes">
+          <button type="button" id="falhas-refazer" class="primary" title="Tenta de novo tudo o que pode dar certo (links quebrados e arquivos que não são PDF ficam de fora). Vira uma tarefa com barra de progresso."><svg class="i" aria-hidden="true"><use href="#i-atualiza"/></svg>Tentar de novo o que dá</button>
+          <button type="button" id="falhas-descartar-perm" class="perigo" title="Tira da lista os links quebrados e arquivos que não são PDF — não adianta tentar de novo"><svg class="i" aria-hidden="true"><use href="#i-lixo"/></svg>Descartar links quebrados</button>
+        </div>
+      </div>
+      <div class="tabela-rolavel"><table class="t-falhas">
+        <thead><tr><th>Fonte</th><th>Motivo</th><th class="num">Qtd</th><th>Exemplo</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+        <tbody id="falhas-tbody"></tbody>
+      </table></div>
+    </section>
+
+    <section class="panel" id="prog-tarefas" hidden>
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-pulso"/></svg></span>
+          <div>
+            <h3>Progresso das tarefas</h3>
+            <p class="panel-desc">O que cada coleta já baixou, o que falhou e o que ainda falta.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <div id="prog-geral" class="prog-geral" hidden>
+          <div class="prog-resumo"><b id="prog-geral-txt">–</b></div>
+          <div class="barra-linha"><div class="bar big"><div class="bar-fill andando" id="prog-geral-bar"></div></div><span class="bar-pct" id="prog-geral-pct">0%</span></div>
+        </div>
+        <div id="prog-tarefas-lista"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-lista"/></svg></span>
+          <div>
+            <h3>Tarefas recentes</h3>
+            <p class="panel-desc">As últimas tarefas disparadas e o resultado de cada uma.</p>
+          </div>
+        </div>
+      </header>
+      <div class="tabela-rolavel"><table class="t-tarefas">
+        <thead><tr><th>Tarefa</th><th>Fonte</th><th>Situação</th><th>Progresso</th><th>Itens</th><th>OK</th><th>Falhas</th><th>Início</th><th>Ações</th></tr></thead>
+        <tbody id="jobs-tbody"><tr><td colspan="9" class="esq"><span class="so-leitor">carregando…</span><i class="ossos ossos-tarefas"></i></td></tr></tbody>
+      </table></div>
+    </section>
   </section>
 
-  <section class="panel" data-view="coletar">
-    <h2>⚙ Fonte de dados — qualquer site</h2>
-    <p class="hint"><b>Cole o link e clique em 🪄 Descobrir</b>: o sistema olha o que o link é (API, JSON, GeoJSON, CSV, tabela, API geográfica WFS), preenche o resto e já testa. Aí é só dar um nome (SIGLA) e salvar. A coleta vira um CSV.</p>
-    <form id="col-form" class="col-form">
-      <div class="col-linha">
-        <input id="col-sigla" placeholder="SIGLA" maxlength="20" required>
-        <select id="col-modo" title="Como ler a resposta do site">
-          <option value="json">API / JSON</option>
-          <option value="csv">CSV (arquivo de texto)</option>
-          <option value="tabela_html">Página com tabela (HTML)</option>
-          <option value="arquivos">Lista de arquivos (baixa Drive e links do portal)</option>
-          <option value="pasta">Pasta / página com arquivos (baixa zip, planilhas, PDFs…)</option>
-        </select>
-        <input id="col-url" class="grow" placeholder="https://site.pa.gov.br/api/dados?pagina={page}" maxlength="2000" required title="Use {page} na URL se o site tem várias páginas (ela é trocada por 1, 2, 3…), ou {offset} + passo se ele pagina por posição">
-        <button type="button" id="col-descobrir" title="Olha o link e sugere como coletar">🪄 Descobrir</button>
+  <!-- ===================== COLETAR ===================== -->
+  <section class="vista" data-view="coletar">
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></span>
+          <div>
+            <h3>Iniciar raspagem</h3>
+            <p class="panel-desc">Marque as fontes cadastradas que devem rodar agora (portais, coletas e Diário Oficial).</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo start-form">
+        <div id="secretaria-checks" class="checks"><span class="so-leitor">carregando…</span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:7em"></span><span class="osso ficha" style="--l:9em"></span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:6em"></span></div>
+        <div class="linha">
+          <label class="campo estreito" title="Vazio = usa a profundidade cadastrada na secretaria (ou o padrão do sistema)"><span class="rotulo">Profundidade</span><input type="number" id="max-depth" placeholder="padrão" min="0" max="10"></label>
+          <div class="campo" id="anos-diario" hidden title="Anos do Diário Oficial a baixar">
+            <span class="rotulo">Anos do Diário</span>
+            <span class="dupla"><input type="number" id="ano-ini" min="2008" max="2100" aria-label="Ano inicial do Diário">até<input type="number" id="ano-fim" min="2008" max="2100" aria-label="Ano final do Diário"></span>
+          </div>
+          <label class="check" title="Ignora páginas já visitadas e reprocessa tudo do zero"><input type="checkbox" id="force">forçar raspagem completa</label>
+        </div>
+        <div class="start-actions">
+          <button type="button" id="btn-start" class="primary"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg>Iniciar tarefa</button>
+          <div id="start-result" class="result"></div>
+        </div>
       </div>
-      <div class="col-linha" id="col-camada-box" hidden>
-        <label>camada: <select id="col-camada" title="Camadas que essa API geográfica oferece"></select></label>
+    </section>
+
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-banco"/></svg></span>
+          <div>
+            <h3>Dados abertos — transparência</h3>
+            <p class="panel-desc">Gera um CSV por mês em <code>downloads/&lt;dataset&gt;/&lt;ano&gt;/&lt;mês&gt;/</code>.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo start-form">
+        <div class="linha folha-periodo">
+          <label class="campo cresce"><span class="rotulo">Dataset</span><select id="folha-dataset">
+            <option value="*">— todos os datasets —</option>
+            <option value="folha">folha de pagamento</option>
+            <option value="despesas">despesas (execução orçamentária)</option>
+            <option value="empenhos">notas de empenho</option>
+            <option value="receitas">receitas públicas</option>
+            <option value="diarias">diárias de viagem</option>
+            <option value="transf_recursos">transferência de recursos</option>
+            <option value="suprimento">suprimento de fundos</option>
+            <option value="obras">obras públicas</option>
+            <option value="areas">áreas temáticas</option>
+            <option value="bens_moveis">bens móveis (patrimônio)</option>
+            <option value="bens_imoveis">bens imóveis (inventário)</option>
+            <option value="transf_voluntarias">convênios (instrumentos)</option>
+            <option value="licitacoes">licitações (de convênios)</option>
+            <option value="pncp_contratos">contratos — PNCP</option>
+            <option value="tjpa_folha">folha — TJPA (Tribunal de Justiça)</option>
+            <option value="tjpa_licitacoes">licitações — TJPA (Tribunal de Justiça)</option>
+            <option value="tjpa_empenhos">empenhos — TJPA, FRJ e FRC (Judiciário)</option>
+            <option value="dpepa_folha">folha — Defensoria (DPE-PA)</option>
+            <option value="dpepa_despesas">despesas por empenho — Defensoria (DPE-PA)</option>
+            <option value="dpepa_receitas">receitas previstas — Defensoria (DPE-PA)</option>
+            <option value="dpepa_licitacoes">licitações — Defensoria (DPE-PA)</option>
+            <option value="dpepa_convenios">convênios — Defensoria (DPE-PA)</option>
+            <option value="dpepa_contratos">contratos — Defensoria (DPE-PA)</option>
+            <option value="alepa_folha">folha — ALEPA (Assembleia Legislativa)</option>
+            <option value="alepa_quadro_pessoal">quadro de pessoal — ALEPA</option>
+            <option value="alepa_estagiarios">estagiários — ALEPA</option>
+            <option value="alepa_diarias">diárias — ALEPA</option>
+            <option value="alepa_receitas">receitas (repasses recebidos) — ALEPA</option>
+            <option value="alepa_despesas">despesas por empenho — ALEPA (Assembleia Legislativa)</option>
+            <option value="alepa_pagamentos">pagamentos em ordem cronológica — ALEPA</option>
+            <option value="alepa_verba_indenizatoria">verba indenizatória dos deputados — ALEPA</option>
+            <option value="alepa_diarias_deputados">diárias dos deputados — ALEPA</option>
+            <option value="alepa_contratos">contratos — ALEPA</option>
+            <option value="alepa_licitacoes">licitações — ALEPA</option>
+            <option value="alepa_terceirizados">terceirizados — ALEPA</option>
+            <option value="alepa_obras">obras — ALEPA</option>
+            <option value="tcm_folha">folha — TCM-PA (Tribunal de Contas dos Municípios)</option>
+            <option value="tcm_empenhos">notas de empenho — TCM-PA</option>
+            <option value="tcm_despesas">despesas por empenho — TCM-PA</option>
+            <option value="tcm_diarias">diárias — TCM-PA</option>
+            <option value="tcm_pagamentos">pagamentos em ordem cronológica — TCM-PA</option>
+            <option value="tcm_receitas">receitas — TCM-PA</option>
+            <option value="mppa_folha">folha — MPPA (Ministério Público)</option>
+            <option value="mppa_empenhos">empenhos e pagamentos por favorecido — MPPA</option>
+            <option value="mppa_pagamentos">pagamentos em ordem cronológica — MPPA</option>
+            <option value="mppa_diarias">diárias e passagens — MPPA</option>
+            <option value="mppa_despesas">despesas por classificação orçamentária — MPPA</option>
+            <option value="mppa_receitas">receitas próprias — MPPA</option>
+            <option value="empenhos_ug">empenhos por unidade gestora (fundos e encargos)</option>
+            <option value="despesas_ug">despesas por unidade gestora (fundos e encargos)</option>
+            <option value="sigplan_convenios_entidades">SIGPLAN — convênios e repasses com entidades</option>
+            <option value="sigplan_convenios_prefeituras">SIGPLAN — convênios e repasses com prefeituras</option>
+            <option value="sigplan_convenios_pref_obras">SIGPLAN — convênios e repasses com prefeituras — obras</option>
+            <option value="sigplan_convenios_pref_obras_sf">SIGPLAN — convênios e repasses com prefeituras — obras (sem função)</option>
+            <option value="sigplan_acoes">SIGPLAN — ações previstas e realizadas</option>
+            <option value="sigplan_invest_obras">SIGPLAN — investimentos realizados — obras</option>
+            <option value="sigplan_invest_obras_sf">SIGPLAN — investimentos realizados — obras (sem função)</option>
+            <option value="sigplan_invest_equipamentos">SIGPLAN — investimentos realizados — equipamentos</option>
+            <option value="sigplan_programas_ano">SIGPLAN — valores previstos e realizados por programa — ano</option>
+            <option value="sigplan_programas_ppa">SIGPLAN — valores previstos e realizados por programa — PPA</option>
+            <option value="diario_oficial">Diário Oficial do Estado (IOEPA)</option>
+            <option value="datasus_sim">DATASUS — mortalidade (SIM)</option>
+            <option value="datasus_sinasc">DATASUS — nascidos vivos (SINASC)</option>
+            <option value="datasus_sih">DATASUS — internações do SUS (SIH)</option>
+            <option value="datasus_cnes_st">DATASUS — CNES: estabelecimentos de saúde</option>
+            <option value="datasus_cnes_lt">DATASUS — CNES: leitos</option>
+            <option value="datasus_cnes_eq">DATASUS — CNES: equipamentos</option>
+            <option value="datasus_cnes_pf">DATASUS — CNES: profissionais (sem dados pessoais)</option>
+            <option value="datasus_cnes_sr">DATASUS — CNES: serviços especializados</option>
+            <option value="datasus_cnes_ep">DATASUS — CNES: equipes</option>
+            <option value="datasus_cnes_hb">DATASUS — CNES: habilitações</option>
+            <option value="datasus_sia_pa">DATASUS — SIA: produção ambulatorial (muito grande)</option>
+            <option value="ibge_censo2022">IBGE — Censo 2022 (microdados)</option>
+            <option value="ibge_censo2010">IBGE — Censo 2010 (microdados)</option>
+            <option value="ibge_pnadc">IBGE — PNAD Contínua trimestral (microdados)</option>
+            <option value="ibge_pnadc_doc">IBGE — PNAD Contínua (documentação)</option>
+            <option value="inep_censo_escolar">INEP — Censo Escolar (microdados)</option>
+            <option value="inep_censo_superior">INEP — Censo da Educação Superior (microdados)</option>
+            <option value="inep_enem">INEP — ENEM (microdados, grande)</option>
+            <option value="inep_saeb">INEP — Saeb (microdados)</option>
+            <option value="inep_enade">INEP — Enade (microdados)</option>
+            <option value="inep_encceja">INEP — Encceja (microdados)</option>
+            <option value="inep_outros">INEP — ANA, IDD, PNERA, TALIS, ENEM por escola</option>
+            <option value="inep_documentos">INEP — documentos e dicionários</option>
+          </select></label>
+          <label class="campo estreito"><span class="rotulo">De</span><select id="folha-de"></select></label>
+          <label class="campo estreito"><span class="rotulo">Até</span><select id="folha-ate"></select></label>
+          <label class="check" title="Baixa de novo mesmo se já coletado"><input type="checkbox" id="folha-force">recoletar</label>
+        </div>
+        <div class="folha-orgaos start-form">
+          <label class="check"><input type="checkbox" id="folha-todos" checked><b>todos os órgãos</b></label>
+          <details id="folha-orgaos-box" class="dobra">
+            <summary>ou selecione órgãos específicos</summary>
+            <div class="dobra-corpo">
+              <div id="folha-orgaos-checks" class="checks" role="group" aria-label="Órgãos" tabindex="0"><span class="so-leitor">carregando…</span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:7em"></span><span class="osso ficha" style="--l:9em"></span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:6em"></span></div>
+            </div>
+          </details>
+        </div>
+        <div class="start-actions">
+          <button type="button" id="btn-folha" class="primary"><svg class="i" aria-hidden="true"><use href="#i-coletar"/></svg>Coletar</button>
+          <button type="button" id="btn-fila" title="Põe na fila automática: as coletas rodam uma de cada vez, sozinhas, na ordem"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg>Pôr na fila (uma por vez)</button>
+          <div id="folha-result" class="result"></div>
+        </div>
       </div>
-      <div class="col-linha">
-        <input id="col-caminho" class="grow" placeholder="onde estão os dados (opcional) — JSON: dados.itens · tabela: table.lista" maxlength="255" title="JSON: caminho até a lista (vazio = acha sozinho). Tabela: seletor CSS (vazio = a maior tabela da página).">
-        <label title="Quantas páginas buscar no máximo (só vale se a URL tem {page})">páginas: <input id="col-max" type="number" min="1" max="5000" value="1" style="width:70px"></label>
-        <label title="Primeiro número que entra no {page}">começa em: <input id="col-ini" type="number" min="0" value="1" style="width:70px"></label>
-        <label title="Para APIs que paginam por posição (WFS): quantos registros vêm por página. Use {offset} na URL.">por página: <input id="col-passo" type="number" min="0" max="100000" value="0" style="width:80px"></label>
-        <label title="GeoJSON: guarda também o desenho de cada item (a tabela fica bem maior)"><input type="checkbox" id="col-geom"> incluir geometria</label>
-        <label id="col-render-label" hidden title="Carrega a página num Chrome de verdade (para tabelas ou listas de arquivos montadas por JavaScript)"><input type="checkbox" id="col-render"> página com JavaScript</label>
+      <div id="fila-box" class="sub-bloco" hidden>
+        <div class="sub-cab">
+          <div>
+            <h4>Fila automática</h4>
+            <p class="hint">roda uma coleta por vez e passa sozinha para a próxima</p>
+          </div>
+          <div class="panel-acoes">
+            <button type="button" id="fila-limpar" class="mini" title="Tira da lista as coletas que já terminaram">limpar terminadas</button>
+            <button type="button" id="fila-esvaziar" class="mini perigo" title="Tira da fila tudo o que ainda não começou">esvaziar fila</button>
+          </div>
+        </div>
+        <div class="tabela-rolavel"><table class="t-fila">
+          <thead><tr><th>#</th><th>Dataset</th><th>Período</th><th>Órgãos</th><th>Situação</th><th><span class="so-leitor">Ações</span></th></tr></thead>
+          <tbody id="fila-tbody"></tbody>
+        </table></div>
+        <div class="pagination" id="fila-pag" hidden><button type="button" class="mini" id="fila-ant"><svg class="i" aria-hidden="true"><use href="#i-seta-esq"/></svg>anterior</button><span id="fila-pag-info"></span><button type="button" class="mini" id="fila-prox">próximo<svg class="i" aria-hidden="true"><use href="#i-seta-dir"/></svg></button></div>
       </div>
-      <details>
-        <summary>avançado — cabeçalhos (ex.: token de acesso) e consulta por POST</summary>
-        <textarea id="col-cab" rows="2" placeholder="Authorization: Bearer xxxxx" maxlength="2000"></textarea>
-        <textarea id="col-corpo" rows="3" placeholder='Só para APIs que recebem a pergunta por POST — JSON, ex.: {"flow": "export"}' maxlength="4000"></textarea>
-      </details>
-      <div class="start-actions">
-        <button type="button" id="col-testar">🔍 Testar</button>
-        <button class="primary" id="col-salvar">+ Salvar fonte</button>
-        <label class="nowrap"><input type="checkbox" id="col-run"> coletar agora</label>
-        <button type="button" id="col-cancelar-edicao" hidden>cancelar edição</button>
-        <span class="hint" id="col-estado"></span>
+    </section>
+
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-globo"/></svg></span>
+          <div>
+            <h3>Fonte de dados — qualquer site</h3>
+            <p class="panel-desc">Para sites que <b>não</b> são só lista de PDFs: uma API (JSON), uma página com tabela ou um arquivo de dados (CSV, planilha, .zip). Escolha uma <b>base pronta</b>, ou cole o link e clique em <b>Descobrir</b> (o sistema olha o que o link é e preenche o resto), ou preencha. Clique em <b>Testar</b> para ver as colunas antes de salvar, e a coleta vira um CSV.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <!-- Formulario em linhas (.col-linha) de campos (.campo = rotulo + controle).
+             Grupos que abrem e fecham: <details class="dobra"> com .dobra-corpo e, para varios campos, .grade. -->
+        <form id="col-form" class="col-form">
+          <!-- base pronta: o catalogo de bases publicas ja conferidas preenche o formulario -->
+          <div class="col-linha">
+            <label class="campo grow"><span class="rotulo">Base pronta <i>(opcional)</i></span><select id="col-catalogo" title="Bases públicas já conferidas: escolher uma preenche o formulário abaixo">
+              <option value="">— escolher uma base já conferida —</option>
+            </select></label>
+          </div>
+          <div id="col-catalogo-info" class="callout catalogo-info" hidden></div>
+          <!-- linha 1: identificacao e tipo de leitura -->
+          <div class="col-linha">
+            <label class="campo medio"><span class="rotulo">Sigla</span><input id="col-sigla" spellcheck="false" autocapitalize="characters" placeholder="SIGLA" maxlength="20" required></label>
+            <label class="campo cresce"><span class="rotulo">Tipo de leitura</span><select id="col-modo" title="Como ler a resposta do site">
+              <option value="json">API / JSON</option>
+              <option value="tabela_html">Página com tabela (HTML)</option>
+              <option value="csv">CSV simples (arquivo de texto)</option>
+              <option value="planilha">Arquivo de dados (CSV, planilha .xlsx, .zip)</option>
+              <option value="arquivos">Lista de arquivos (baixa Drive e links do portal)</option>
+              <option value="arquivo">Guardar o arquivo como está (PDF, .zip, mapa…)</option>
+              <option value="pasta">Pasta / página com arquivos (baixa zip, planilhas, PDFs…)</option>
+            </select></label>
+          </div>
+          <!-- linha 2: endereco -->
+          <div class="col-linha">
+            <label class="campo grow"><span class="rotulo">Endereço (URL)</span><input id="col-url" spellcheck="false" inputmode="url" autocapitalize="none" placeholder="https://site.pa.gov.br/api/dados?pagina={page}" maxlength="4000" required title="Marcadores: {page} = número da página (1, 2, 3…) · {offset} = deslocamento (0, tamanho, 2×tamanho…) · {nome} = uma variável do grupo “avançado”"></label>
+            <button type="button" id="col-descobrir" title="Olha o link e sugere como coletar (API, JSON, GeoJSON, CSV, tabela, API geográfica WFS)"><svg class="i" aria-hidden="true"><use href="#i-busca"/></svg>Descobrir</button>
+          </div>
+          <div class="col-linha" id="col-camada-box" hidden>
+            <label class="campo grow"><span class="rotulo">Camada <i>— da API geográfica</i></span><select id="col-camada" title="Camadas que essa API geográfica oferece"></select></label>
+          </div>
+          <!-- linha 3: onde estao os dados e paginacao -->
+          <div class="col-linha">
+            <label class="campo grow"><span class="rotulo">Onde estão os dados <i>(opcional)</i></span><input id="col-caminho" spellcheck="false" autocapitalize="none" placeholder="onde estão os dados (opcional) — JSON: dados.itens · tabela: table.lista" maxlength="255" title="JSON: caminho até a lista (vazio = acha sozinho; features.*.properties = o campo properties de cada item). Tabela: seletor CSS (vazio = a maior tabela da página). Arquivo de dados: aba da planilha ou arquivo dentro do .zip."></label>
+            <label class="campo estreito" title="Quantas páginas buscar no máximo (só vale se o endereço tem {page} ou {offset})"><span class="rotulo">Páginas</span><input id="col-max" type="number" min="1" max="5000" value="1"></label>
+            <label class="campo estreito" title="Primeiro número que entra no {page}"><span class="rotulo">Começa em</span><input id="col-ini" type="number" min="0" value="1"></label>
+            <label class="campo estreito" title="Quantas linhas o site devolve por pedido — só para endereços com {offset} (0 = não usa)"><span class="rotulo">Por página</span><input id="col-passo" type="number" min="0" max="1000000" value="0"></label>
+            <label class="campo estreito" id="col-cabecalho-label" hidden title="Em que linha do arquivo estão os nomes das colunas (as linhas de título antes dela ficam de fora)"><span class="rotulo">Linha do cabeçalho</span><input id="col-cabecalho-linha" type="number" min="1" max="100000" value="1"></label>
+            <label class="check" title="GeoJSON / ArcGIS: guarda também o desenho de cada item (a tabela fica bem maior)"><input type="checkbox" id="col-geom">incluir geometria</label>
+            <label class="check" id="col-render-label" hidden title="Carrega a página num Chrome de verdade (para tabelas montadas por JavaScript)"><input type="checkbox" id="col-render">página com JavaScript</label>
+          </div>
+          <!-- grupo recolhido: variaveis, filtro, pedido por POST e cabecalhos -->
+          <details class="dobra" id="col-avancado">
+            <summary>avançado — variáveis, filtro, pedido por POST e cabeçalhos</summary>
+            <div class="dobra-corpo">
+              <div class="grade avancado">
+                <label class="campo"><span class="rotulo">Variáveis <i>— um pedido por valor; o valor vira coluna</i></span>
+                  <textarea id="col-variaveis" spellcheck="false" autocapitalize="none" rows="3" placeholder="ano = 2020..2025&#10;mun = municipios-pa-6" maxlength="4000"></textarea>
+                  <span class="hint">Use <code>{nome}</code> no endereço. Valores: <code>a, b, c</code> · <code>2018..2025</code> · <code>municipios-pa</code> (144 códigos do IBGE, 7 dígitos) · <code>municipios-pa-6</code> (6 dígitos). Todos num pedido só: <code>{todos-municipios-pa}</code>.</span></label>
+                <label class="campo"><span class="rotulo">Filtro <i>— só as linhas que passam são guardadas</i></span>
+                  <textarea id="col-filtro" spellcheck="false" rows="3" placeholder="SG_UF = PA" maxlength="2000"></textarea>
+                  <span class="hint"><code>coluna = valor</code> · <code>!=</code> diferente · <code>~</code> contém · <code>!~</code> não contém · <code>^=</code> começa com · <code>a|b</code> um ou outro. Sem diferença de maiúsculas nem acentos.</span></label>
+                <label class="campo"><span class="rotulo">Corpo do pedido <i>— preenchido, vai por POST</i></span>
+                  <textarea id="col-corpo" spellcheck="false" autocapitalize="none" rows="3" placeholder='{"filtro": {"uf": 15}, "ano": {ano}}' maxlength="20000"></textarea>
+                  <span class="hint">JSON ou formulário; aceita os mesmos marcadores do endereço.</span></label>
+                <label class="campo"><span class="rotulo">Cabeçalhos <i>— ex.: token de acesso</i></span>
+                  <textarea id="col-cab" spellcheck="false" autocapitalize="none" rows="3" placeholder="Authorization: Bearer xxxxx" maxlength="2000"></textarea>
+                  <span class="hint">Valores já guardados aparecem como ******** — deixe assim para manter.</span></label>
+              </div>
+            </div>
+          </details>
+          <!-- acoes -->
+          <div class="start-actions">
+            <button type="button" id="col-testar"><svg class="i" aria-hidden="true"><use href="#i-busca"/></svg>Testar</button>
+            <button class="primary" id="col-salvar"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg>Salvar fonte</button>
+            <label class="check nowrap"><input type="checkbox" id="col-run">coletar agora</label>
+            <button type="button" id="col-cancelar-edicao" class="fantasma" hidden>cancelar edição</button>
+            <span class="hint" id="col-estado"></span>
+          </div>
+        </form>
+        <div id="col-preview" class="result"></div>
+        <details class="envio">
+              <summary>📤 Enviar um arquivo baixado à mão (para sites que recusam o sistema)</summary>
+              <form id="envio-form" class="col-linha">
+                <input id="envio-sigla" placeholder="SIGLA (ex.: IPS)" maxlength="20" required>
+                <input id="envio-arquivo" type="file" multiple required>
+                <button class="primary" id="envio-salvar">Enviar</button>
+                <span class="hint" id="envio-estado"></span>
+              </form>
+              <p class="hint">O arquivo entra na lista de arquivos como os coletados. Enviar de novo com o mesmo nome substitui.</p>
+            </details>
       </div>
-    </form>
-    <div id="col-preview" class="result"></div>
-    <details class="envio">
-      <summary>📤 Enviar um arquivo baixado à mão (para sites que recusam o sistema)</summary>
-      <form id="envio-form" class="col-linha">
-        <input id="envio-sigla" placeholder="SIGLA (ex.: IPS)" maxlength="20" required>
-        <input id="envio-arquivo" type="file" multiple required>
-        <button class="primary" id="envio-salvar">Enviar</button>
-        <span class="hint" id="envio-estado"></span>
-      </form>
-      <p class="hint">O arquivo entra na lista de arquivos como os coletados. Enviar de novo com o mesmo nome substitui.</p>
-    </details>
+    </section>
   </section>
+  <!-- ===================== SAUDE (testes semanais das fontes) ===================== -->
+  <section class="vista" data-view="saude">
+    <section class="panel" id="saude-fontes" data-view="saude">
+        <div class="panel-header">
+          <h2>Fontes — o sistema testa todas uma vez por semana</h2>
+          <div class="filters">
+            <button id="saude-testar" class="primary" title="Testa agora todos os dados e portais: o site responde, a lista de períodos vem e os links dos arquivos não estão quebrados. Leva alguns minutos.">↻ Testar agora</button>
+          </div>
+        </div>
+        <p class="hint" id="saude-resumo">carregando…</p>
+        <div class="tabela-rolavel"><table>
+          <thead><tr><th>Fonte</th><th>Situação</th><th>Detalhe</th><th>Testada em</th><th>Nesta situação desde</th></tr></thead>
+          <tbody id="saude-tbody"><tr><td colspan="5" class="empty">carregando…</td></tr></tbody>
+        </table></div>
+        <p class="hint">Um teste que encontra problema (site fora do ar, lista vazia, link que dá 404) vira uma ocorrência e, se o e-mail estiver configurado em <button class="mini" data-ir="envios">Envios e avisos</button>, um aviso.</p>
+      </section>
 
-  <section class="panel" data-view="fontes">
-    <h2>Secretarias</h2>
-    <div class="tabela-rolavel"><table>
-      <thead><tr><th>Sigla</th><th class="c">Tipo</th><th>URL base</th><th class="c" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível…">Profundidade</th><th class="c" title="Quais PDFs baixar nesta fonte (só portais)">PDFs</th><th title="Raspar esta fonte todo dia, no horário escolhido">⏰ Agenda diária</th><th class="c">Situação</th><th>Ações</th></tr></thead>
-      <tbody id="secs-tbody"><tr><td colspan="8" class="empty">carregando…</td></tr></tbody>
-    </table></div>
-    <p class="hint">⏰ <b>Agenda diária</b>: marque a caixa da fonte que deve ser raspada todo dia e escolha o horário (horário de Brasília). Se o computador/Docker estiver desligado na hora, ela roda assim que voltar. Fonte desativada não roda.</p>
-    <form id="sec-form" class="inline-form">
-      <input id="sec-sigla" placeholder="SIGLA" maxlength="20" required>
-      <input id="sec-url" placeholder="https://portal.pa.gov.br/..." maxlength="255" required>
-      <input id="sec-depth" type="number" min="0" max="10" placeholder="profundidade (padrão)" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível… Vazio = padrão do sistema." style="width:9rem">
-      <input id="sec-filtro" placeholder="PDFs: vazio = só financeiros · * = todos · ou regex" maxlength="255" title="Quais PDFs baixar. Vazio = padrão do sistema (editais, contratos, convênios…). * = todos os PDFs do site. Ou uma regex, ex.: remunera|inativ" style="width:19rem">
-      <label class="nowrap" title="Dispara a raspagem logo após cadastrar"><input id="sec-run" type="checkbox"> raspar agora</label>
-      <button class="primary">+ Adicionar</button>
-    </form>
-  </section>
-
-  <section class="panel" data-view="painel">
-    <h2>Tarefas recentes</h2>
-    <table>
-      <thead><tr><th>Tarefa</th><th>Fonte</th><th>Situação</th><th>Progresso</th><th>Itens</th><th>OK</th><th>Falhas</th><th>Início</th><th>Ações</th></tr></thead>
-      <tbody id="jobs-tbody"><tr><td colspan="9" class="empty">carregando…</td></tr></tbody>
-    </table>
-  </section>
-
-
-
-<section class="panel" id="bruto-box" data-view="documentos" hidden>
-  <h2>🗄 Arquivos brutos (DATASUS)</h2>
-  <p class="hint">O arquivo original fica guardado intocado. <b>Reprocessar</b> refaz os CSVs a partir dele, sem baixar de novo (vale quando as colunas legíveis mudam). Só entram as coletas feitas depois desta versão. O CNES profissionais fica de fora de propósito: o arquivo original tem CPF e nome.</p>
-  <div id="bruto-lista"></div>
+    <section class="panel" id="saude-ocorrencias" data-view="saude">
+        <div class="panel-header"><h2>Ocorrências recentes</h2></div>
+        <p class="hint" id="saude-email"></p>
+        <div id="saude-lista" class="saude-lista"><p class="empty">carregando…</p></div>
+      </section>
 </section>
 
-<section class="panel" id="catalogo-box" data-view="documentos">
-  <h2>📚 Catálogo e exportação</h2>
-  <p class="hint">Tudo o que está guardado, por fonte. Quem for consumir os dados (RAG, indicadores) lê a lista em <a href="/api/v1/catalogo" target="_blank" rel="noopener">/api/v1/catalogo</a> e pega só o que mudou em <code>/api/v1/catalogo/arquivos?desde=2026-12-01</code>. “Pode ter dado pessoal” é um aviso pelo nome das colunas: confira antes de usar.</p>
-  <div id="catalogo-lista"></div>
-</section>
 
-<section class="panel" data-view="documentos">
-    <div class="panel-header">
-      <h2>Documentos</h2>
-      <div class="filters">
-        <select id="f-sec"><option value="">Todas secretarias</option></select>
-        <select id="f-status">
-          <option value="">Todas as situações</option>
-          <option value="SUCCESS">Sucesso</option><option value="PENDING">Pendente</option><option value="FAILED">Falhou</option><option value="SEM_DADOS">Sem dados</option><option value="DESCARTADO">Descartado</option>
-        </select>
+  <!-- ===================== AGENDAMENTOS ===================== -->
+  <section class="vista" data-view="agenda">
+    <section class="panel" id="auto-box">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-atualiza"/></svg></span>
+          <div>
+            <h3>Atualização automática dos dados abertos</h3>
+            <p class="panel-desc">Cada atualização entra na fila de coletas (uma por vez) e confere o mês anterior e o atual dos dados marcados. O que já foi baixado é pulado.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <p class="callout carregando" id="auto-estado">verificando…</p>
+        <div class="linha">
+          <label class="campo medio"><span class="rotulo">Frequência padrão</span>
+            <select id="auto-freq">
+              <option value="diaria">todo dia</option>
+              <option value="semanal">toda segunda-feira</option>
+              <option value="mensal" selected>todo dia 1 do mês</option>
+            </select>
+          </label>
+          <label class="campo estreito"><span class="rotulo">A que horas <i>(Belém)</i></span><input id="auto-hora" type="time" value="03:00"></label>
+        </div>
+        <p class="hint">Cada dado pode ter a sua: escolha ao lado dele ou use “padrão”. Dados que se movimentam no dia a dia (despesas, empenhos, diárias, pagamentos) rendem mais conferindo todo dia.</p>
+        <div class="start-actions">
+          <button type="button" id="auto-todos" class="mini">marcar todos</button>
+          <button type="button" id="auto-nenhum" class="mini">desmarcar todos</button>
+          <button type="button" id="auto-sugestao" class="mini">aplicar sugestão (dados do dia a dia = todo dia)</button>
+        </div>
+        <div id="auto-lista"><div class="auto-itens" aria-hidden="true"><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i><i class="osso osso-item"></i></div></div>
+        <p class="hint">A agenda diária de cada fonte (secretarias e Diário Oficial) fica em <button type="button" class="link" data-ir="fontes">Fontes</button>.</p>
       </div>
-    </div>
-    <table>
-      <thead><tr><th>URL</th><th>Situação</th><th>PDF válido ✓</th><th>Tamanho</th><th>SHA-256</th><th>Arquivo</th><th title="Quando o arquivo chegou (passe o mouse para ver quando foi encontrado)">Chegou em</th></tr></thead>
-      <tbody id="docs-tbody"><tr><td colspan="7" class="empty">carregando…</td></tr></tbody>
-    </table>
-    <div class="pagination">
-      <button id="pg-prev">‹ anterior</button>
-      <span id="pg-info">–</span>
-      <button id="pg-next">próxima ›</button>
+      <!-- rodape preso na base da tela enquanto a lista rola: ligar e salvar sempre a mao -->
+      <div class="barra-salvar">
+        <label class="ajuste">
+          <input id="auto-ativa" type="checkbox" class="switch" role="switch">
+          <span><b>Atualizar sozinho</b><small>Ligado, o sistema confere os dados marcados no horário escolhido.</small></span>
+        </label>
+        <button type="button" id="auto-salvar" class="primary">Salvar</button>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===================== FONTES ===================== -->
+  <section class="vista" data-view="fontes">
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-pasta"/></svg></span>
+          <div>
+            <h3>Secretarias</h3>
+            <p class="panel-desc">Portais, coletas e fontes de API cadastrados, com a agenda diária de cada um.</p>
+          </div>
+        </div>
+      </header>
+      <div class="tabela-rolavel"><table class="t-fontes">
+        <thead><tr><th>Sigla</th><th class="c">Tipo</th><th>URL base</th><th class="c" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível…">Profundidade</th><th class="c" title="Quais PDFs baixar nesta fonte (só portais)">PDFs</th><th title="Raspar esta fonte todo dia, no horário escolhido">Agenda diária</th><th class="c">Situação</th><th>Ações</th></tr></thead>
+        <tbody id="secs-tbody"><tr><td colspan="8" class="esq"><span class="so-leitor">carregando…</span><i class="ossos ossos-fontes"></i></td></tr></tbody>
+      </table></div>
+      <p class="panel-rodape"><b>Agenda diária</b>: marque a caixa da fonte que deve ser raspada todo dia e escolha o horário (horário de Brasília). Se o computador/Docker estiver desligado na hora, ela roda assim que voltar. Fonte desativada não roda.</p>
+    </section>
+
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg></span>
+          <div>
+            <h3>Adicionar portal</h3>
+            <p class="panel-desc">Site com lista de PDFs. Para API ou página com tabela, use “Fonte de dados — qualquer site” em <button type="button" class="link" data-ir="coletar">Coletar</button>.</p>
+          </div>
+        </div>
+      </header>
+      <div class="panel-corpo">
+        <form id="sec-form" class="inline-form">
+          <label class="campo medio"><span class="rotulo">Sigla</span><input id="sec-sigla" spellcheck="false" autocapitalize="characters" placeholder="SIGLA" maxlength="20" required></label>
+          <label class="campo grow"><span class="rotulo">URL do portal</span><input id="sec-url" spellcheck="false" inputmode="url" autocapitalize="none" placeholder="https://portal.pa.gov.br/..." maxlength="255" required></label>
+          <label class="campo estreito" title="Quantos cliques o robô anda a partir da URL cadastrada até achar os PDFs. 0 = só a própria página; 1 = ela e as páginas que ela linka; 2 = mais um nível… Vazio = padrão do sistema."><span class="rotulo">Profundidade</span><input id="sec-depth" type="number" min="0" max="10" placeholder="padrão"></label>
+          <label class="campo medio" title="Quais PDFs baixar. Vazio = padrão do sistema (editais, contratos, convênios…). * = todos os PDFs do site. Ou uma regex, ex.: remunera|inativ"><span class="rotulo">PDFs a baixar</span><input id="sec-filtro" spellcheck="false" placeholder="vazio = só financeiros" maxlength="255"></label>
+          <label class="check nowrap" title="Dispara a raspagem logo após cadastrar"><input id="sec-run" type="checkbox">raspar agora</label>
+          <button class="primary"><svg class="i" aria-hidden="true"><use href="#i-mais"/></svg>Adicionar</button>
+        </form>
+        <p class="hint">PDFs a baixar: vazio = só financeiros (editais, contratos, convênios…) · <code>*</code> = todos os PDFs do site · ou uma regex, ex.: <code>remunera|inativ</code></p>
+      </div>
+    </section>
+  </section>
+  <section class="panel" id="bruto-box" data-view="documentos" hidden>
+    <h2>🗄 Arquivos brutos (DATASUS)</h2>
+    <p class="hint">O arquivo original fica guardado intocado. <b>Reprocessar</b> refaz os CSVs a partir dele, sem baixar de novo (vale quando as colunas legíveis mudam). Só entram as coletas feitas depois desta versão. O CNES profissionais fica de fora de propósito: o arquivo original tem CPF e nome.</p>
+    <div id="bruto-lista"></div>
+  </section>
+
+  <section class="panel" id="catalogo-box" data-view="documentos">
+    <h2>📚 Catálogo e exportação</h2>
+    <p class="hint">Tudo o que está guardado, por fonte. Quem for consumir os dados (RAG, indicadores) lê a lista em <a href="/api/v1/catalogo" target="_blank" rel="noopener">/api/v1/catalogo</a> e pega só o que mudou em <code>/api/v1/catalogo/arquivos?desde=2026-12-01</code>. “Pode ter dado pessoal” é um aviso pelo nome das colunas: confira antes de usar.</p>
+    <div id="catalogo-lista"></div>
+  </section>
+
+
+  <!-- ===================== DOCUMENTOS ===================== -->
+  <section class="vista" data-view="documentos">
+    <section class="panel">
+      <header class="panel-header">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-documento"/></svg></span>
+          <div>
+            <h3>Documentos</h3>
+            <p class="panel-desc">Filtre por secretaria ou por situação. O nome do arquivo abre o documento; a seta baixa.</p>
+          </div>
+        </div>
+        <div class="filters">
+          <select id="f-sec" aria-label="Secretaria"><option value="">Todas secretarias</option></select>
+          <select id="f-status" aria-label="Situação">
+            <option value="">Todas as situações</option>
+            <option value="SUCCESS">Sucesso</option><option value="PENDING">Pendente</option><option value="FAILED">Falhou</option><option value="SEM_DADOS">Sem dados</option><option value="DESCARTADO">Descartado</option>
+          </select>
+        </div>
+      </header>
+      <div class="tabela-rolavel"><table class="t-docs">
+        <thead><tr><th>URL</th><th>Situação</th><th class="c">PDF válido</th><th>Tamanho</th><th>SHA-256</th><th>Arquivo</th><th title="Quando o arquivo chegou (passe o mouse para ver quando foi encontrado)">Chegou em</th></tr></thead>
+        <tbody id="docs-tbody"><tr><td colspan="7" class="esq"><span class="so-leitor">carregando…</span><i class="ossos ossos-docs"></i></td></tr></tbody>
+      </table></div>
+      <div class="pagination">
+        <button type="button" id="pg-prev" class="mini"><svg class="i" aria-hidden="true"><use href="#i-seta-esq"/></svg>anterior</button>
+        <span id="pg-info">–</span>
+        <button type="button" id="pg-next" class="mini">próxima<svg class="i" aria-hidden="true"><use href="#i-seta-dir"/></svg></button>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===================== RELATORIOS ===================== -->
+  <section class="vista" data-view="relatorios">
+    <section class="panel" id="rel-cobertura">
+      <header class="panel-header rel-cab">
+        <div class="panel-titulo">
+          <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-grafico"/></svg></span>
+          <div>
+            <h3>Relatório de coletas</h3>
+            <p class="panel-desc">O que foi baixado e o que não foi, por dado e por órgão.</p>
+          </div>
+        </div>
+        <div class="exportar">
+          <span class="hint">baixar:</span>
+          <a id="rel-csv" class="mini" href="#" title="Planilha simples (CSV)"><svg class="i" aria-hidden="true"><use href="#i-baixar"/></svg>CSV</a>
+          <a id="rel-xlsx" class="mini" href="#" title="Excel (.xlsx), com filtros e cores"><svg class="i" aria-hidden="true"><use href="#i-baixar"/></svg>Excel</a>
+          <a id="rel-pdf" class="mini" href="#" title="PDF em texto: o que temos, o que não temos e o motivo"><svg class="i" aria-hidden="true"><use href="#i-baixar"/></svg>PDF</a>
+          <a id="rel-pdf_orgaos" class="mini" href="#" title="PDF com a tabela de cada órgão e o que foi coletado"><svg class="i" aria-hidden="true"><use href="#i-baixar"/></svg>PDF por órgão</a>
+        </div>
+      </header>
+      <div class="barra-filtros">
+        <div class="filters">
+          <select id="rel-dataset" title="Tipo de dado" aria-label="Tipo de dado"><option value="">Todos os dados</option></select>
+          <input id="rel-orgao" spellcheck="false" placeholder="órgão (parte do nome)" aria-label="Órgão (parte do nome)">
+          <select id="rel-ano" title="Ano" aria-label="Ano"><option value="">Todos os anos</option></select>
+          <select id="rel-sit" title="Situação" aria-label="Situação">
+            <option value="">Todas as situações</option>
+            <option value="problema">Só o que tem problema</option>
+            <option value="FAILED">Com falha</option>
+            <option value="PENDING">Pendente</option>
+            <option value="lacunas">Com meses faltando</option>
+            <option value="SEM_DADOS">Sem dados na fonte</option>
+            <option value="SUCCESS">Com dados</option>
+          </select>
+        </div>
+        <button type="button" id="rel-atualizar" class="mini"><svg class="i" aria-hidden="true"><use href="#i-atualiza"/></svg>atualizar</button>
+      </div>
+      <div id="rel-resumo" class="resumo"><i class="so-leitor">carregando…</i><i class="osso ficha" style="--l:6em"></i><i class="osso ficha" style="--l:7em"></i><i class="osso ficha" style="--l:10em"></i><i class="osso ficha" style="--l:6em"></i><i class="osso ficha" style="--l:7em"></i><i class="osso ficha" style="--l:11em"></i><i class="osso ficha" style="--l:8em"></i></div>
+      <div class="tabela-rolavel"><table class="t-rel">
+        <thead><tr><th>Dado</th><th>Órgão</th><th>Período</th><th>Com dados</th><th title="O portal não publica esse mês/ano para o órgão (não é erro)">Sem dados</th><th title="Tentou e não conseguiu: dá para refazer">Falharam</th><th>Pendentes</th><th title="Meses/anos entre o primeiro e o último coletados que nunca foram tentados">Faltando</th><th>Tamanho</th><th>Atualizado</th></tr></thead>
+        <tbody id="rel-tbody"><tr><td colspan="10" class="esq"><span class="so-leitor">carregando…</span><i class="ossos ossos-rel"></i></td></tr></tbody>
+      </table></div>
+      <p class="panel-rodape">“Sem dados na fonte” = o portal não publica aquele mês/ano para o órgão (não é erro). “Falharam” = tentou e não conseguiu: dá para refazer. “Meses faltando” = períodos entre o primeiro e o último coletados que nunca foram tentados.</p>
+    </section>
+  </section>
+
+  <!-- ===================== ENVIOS E AVISOS ===================== -->
+  <section class="vista" data-view="envios">
+    <div class="grid-2">
+      <section class="panel" id="aviso-box">
+        <header class="panel-header">
+          <div class="panel-titulo">
+            <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-carta"/></svg></span>
+            <div>
+              <h3>Aviso por e-mail de arquivos novos</h3>
+              <p class="panel-desc">Um e-mail por coleta, com a lista e o link de cada arquivo. Só vale para o que chegar depois de ativar.</p>
+            </div>
+          </div>
+        </header>
+        <div class="panel-corpo">
+          <p class="callout carregando" id="aviso-estado">verificando…</p>
+          <label class="campo"><span class="rotulo">E-mails que recebem o aviso <i>(separe por vírgula)</i></span><input id="aviso-dest" spellcheck="false" inputmode="email" autocapitalize="none" type="text" placeholder="um@exemplo.com, dois@exemplo.com, tres@exemplo.com"></label>
+          <label class="campo"><span class="rotulo">Endereço do painel <i>(para os links do e-mail)</i></span><input id="aviso-url" spellcheck="false" type="url" placeholder="http://servidor:8000"></label>
+          <details id="aviso-smtp" class="dobra">
+            <summary>Conta que envia os e-mails (SMTP)</summary>
+            <div class="dobra-corpo">
+              <div class="grade">
+                <label class="campo"><span class="rotulo">Servidor</span><input id="aviso-host" spellcheck="false" autocapitalize="none" type="text" placeholder="smtp.gmail.com"></label>
+                <label class="campo"><span class="rotulo">Porta</span><input id="aviso-porta" type="number" value="587"></label>
+                <label class="campo"><span class="rotulo">Usuário</span><input id="aviso-user" spellcheck="false" autocapitalize="none" type="text" autocomplete="off"></label>
+                <label class="campo"><span class="rotulo">Senha</span><input id="aviso-senha" type="password" autocomplete="new-password" placeholder="vazio = manter a atual"></label>
+                <label class="campo largo"><span class="rotulo">Remetente <i>(opcional)</i></span><input id="aviso-rem" spellcheck="false" autocapitalize="none" type="text" placeholder="igual ao usuário"></label>
+              </div>
+              <p class="hint">Senha vazia mantém a atual; ao trocar o servidor, digite de novo. Gmail: use uma <b>senha de app</b> (Conta Google → Segurança → Senhas de app), não a senha normal.</p>
+            </div>
+          </details>
+          <label class="ajuste">
+            <span><b>Avisar quando chegarem arquivos novos</b><small>Os destinatários recebem um e-mail a cada coleta que trouxer arquivos.</small></span>
+            <input id="aviso-ativa" type="checkbox" class="switch" role="switch">
+          </label>
+          <div class="start-actions">
+            <button type="button" id="aviso-salvar" class="primary">Salvar</button>
+            <button type="button" id="aviso-testar"><svg class="i" aria-hidden="true"><use href="#i-carta"/></svg>Enviar e-mail de teste</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="drive-box">
+        <header class="panel-header">
+          <div class="panel-titulo">
+            <span class="panel-ico"><svg class="i" aria-hidden="true"><use href="#i-nuvem"/></svg></span>
+            <div>
+              <h3>Enviar para o Google Drive</h3>
+              <p class="panel-desc">Roda no servidor (pode fechar o painel) e só envia o que ainda não está na pasta. O espaço usado é o da conta conectada.</p>
+            </div>
+          </div>
+        </header>
+        <div class="panel-corpo">
+          <p class="callout carregando" id="drive-estado">verificando…</p>
+          <div class="start-form" id="drive-form">
+            <label class="campo"><span class="rotulo">Link da pasta do Drive</span><input id="drive-link" spellcheck="false" type="url" placeholder="https://drive.google.com/drive/folders/..."></label>
+            <label class="campo"><span class="rotulo">O que enviar</span><select id="drive-origem"><option value="">todos os arquivos</option></select></label>
+            <div class="start-actions">
+              <button type="button" id="drive-enviar" class="primary"><svg class="i" aria-hidden="true"><use href="#i-nuvem"/></svg>Enviar para o Drive</button>
+            </div>
+          </div>
+          <details id="drive-conexao" class="dobra">
+            <summary>Conectar conta Google (uma vez)</summary>
+            <div class="dobra-corpo">
+              <ol class="passos">
+                <li>No seu computador, baixe o <b>rclone</b> em <a href="https://rclone.org/downloads/" target="_blank" rel="noopener">rclone.org/downloads</a> (Windows, “Intel/AMD 64 Bit”) e descompacte.</li>
+                <li>Na pasta descompactada, abra o PowerShell e rode: <code>.\rclone.exe authorize "drive"</code></li>
+                <li>O navegador abre: entre com a conta Google onde os arquivos devem ficar e autorize.</li>
+                <li>Volte ao PowerShell, copie o código que apareceu (começa com <code>{"access_token"</code> e termina em <code>}</code>) e cole abaixo.</li>
+              </ol>
+              <textarea id="drive-token" spellcheck="false" autocapitalize="none" rows="3" placeholder='{"access_token":"...","refresh_token":"...",...}' aria-label="Código do rclone authorize"></textarea>
+              <div class="start-actions">
+                <button type="button" id="drive-conectar">Conectar</button>
+                <button type="button" id="drive-desconectar" class="mini perigo" hidden>desconectar a conta</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
     </div>
   </section>
+
 </main>
 </div>
 </div>
 
-<div id="toast"></div>
-<script src="app.js?v=49"></script>
+<!-- avisos rapidos (canto) e a janela de confirmar/perguntar, usados pelo app.js -->
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg" class="dlg" aria-labelledby="dlg-titulo" aria-describedby="dlg-texto">
+  <form method="dialog" id="dlg-form">
+    <div class="dlg-cab">
+      <span class="dlg-ico" aria-hidden="true"><svg class="i"><use id="dlg-ico" href="#i-info"/></svg></span>
+      <div class="dlg-txt">
+        <h3 id="dlg-titulo">Confirmação</h3>
+        <p class="dlg-texto" id="dlg-texto"></p>
+      </div>
+    </div>
+    <div class="dlg-campo" id="dlg-campo" hidden><input id="dlg-valor" type="text" autocomplete="off" spellcheck="false" aria-labelledby="dlg-titulo"></div>
+    <div class="dlg-rodape">
+      <button type="button" id="dlg-nao">Cancelar</button>
+      <button type="submit" id="dlg-sim" class="primary" value="sim">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js?v=32"></script>
+<script src="efeitos.js?v=1"></script>
+<script src="inicio.js?v=1"></script>
+<script src="cena.js?v=1"></script>
 </body>
 </html>
