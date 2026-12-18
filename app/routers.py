@@ -1,9 +1,11 @@
 import hashlib
+import io
 import json
 import logging
 import os
 import re
 import tempfile
+import threading
 import time
 import unicodedata
 import uuid
@@ -13,19 +15,19 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response
-from starlette.background import BackgroundTask
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi_pagination import Page
 from fastapi_pagination.ext.sqlalchemy import paginate
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import auto_dados, bruto, catalogo, coleta, config, datasus, guarda_disco, manifesto, notificacoes, storage, tasks, transparencia, vigia
 from app.database import SessionLocal
 from app.models import (
     ColetaFila, CrawledPage, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria,
+    UnidadeFeita,
 )
 from app.schemas import (
     DocumentoOut,
@@ -42,9 +44,10 @@ from app.schemas import (
     SecretariaUpdate,
 )
 from app.tasks import (
-    ERROS_PERMANENTES, avancar_fila, descartar_falhas, descartar_paginas_fila_erros,
+    avancar_fila, celula_segura, descartar_falhas, descartar_paginas_fila_erros,
     desconectar_drive, drive_conectado, pasta_drive_do_link, salvar_conexao_drive, start_envio_drive,
-    coletas_reprocessaveis, fonte_do_documento, marcar_como_avisados, refazer_falhas, reprocessar_bruto,
+    coletas_reprocessaveis, falha_permanente, fonte_do_documento, marcar_como_avisados, refazer_falhas,
+    reprocessar_bruto, so_anexos_faltando,
     requeue_dead_letters, start_coleta_job, start_dataset_job, start_job_for_secretaria,
 )
 
@@ -144,7 +147,30 @@ def cancel_job(job_id: uuid.UUID, s: Session = Depends(get_session)):
     """Cancela um job em andamento. O que ja foi baixado fica; as tarefas que
     ainda estao na fila viram no-op. Documentos PENDING sao removidos para que
     uma nova execucao os redescubra (a dedup e por URL)."""
-    job = s.get(ScrapingJob, job_id)
+    for tentativa in range(3):
+        try:
+            return _cancela_job(s, job_id)
+        except OperationalError:  # impasse com uma tarefa (o banco desfaz um dos lados)
+            s.rollback()
+            if tentativa == 2:
+                raise
+            time.sleep(0.2 * (tentativa + 1))
+
+
+def _cancela_job(s: Session, job_id: uuid.UUID):
+    # Trava na MESMA ordem das tarefas (documentos -> contador -> job): a tarefa
+    # que esta gravando documentos termina antes (e eles sao limpos aqui) ou ve o
+    # job cancelado e nao grava nada. Antes, documentos gravados logo depois do
+    # cancelamento ficavam PENDING para sempre.
+    s.execute(
+        select(Documento.id)
+        .where(Documento.job_id == job_id, Documento.status_download == DownloadStatus.PENDING)
+        .with_for_update()
+    ).all()
+    s.execute(select(JobPending.job_id).where(JobPending.job_id == job_id).with_for_update()).first()
+    job = s.execute(
+        select(ScrapingJob).where(ScrapingJob.id == job_id).execution_options(populate_existing=True)
+    ).scalar_one_or_none()
     if job is None:
         raise HTTPException(404, "Job nao encontrado")
     if job.status != JobStatus.RUNNING:
@@ -152,31 +178,112 @@ def cancel_job(job_id: uuid.UUID, s: Session = Depends(get_session)):
     job.status = JobStatus.CANCELLED
     job.completed_at = datetime.now(timezone.utc)
     # Pendentes que JA tinham arquivo (re-coleta forcada) voltam a SUCCESS —
-    # antes eram apagados e o historico do arquivo ja baixado se perdia.
-    restaurados = s.execute(
-        update(Documento)
-        .where(
-            Documento.job_id == job_id,
-            Documento.status_download == DownloadStatus.PENDING,
-            Documento.minio_path.is_not(None),
-        )
-        .values(status_download=DownloadStatus.SUCCESS)
-    ).rowcount
+    # antes eram apagados e o historico do arquivo ja baixado se perdia. Os que
+    # estavam sendo refeitos por uma falha (tem o motivo gravado) voltam a FAILED,
+    # para a falha continuar visivel e ser refeita depois.
+    # (planilha gravada com anexos faltando tem 'erro' mas era SUCCESS: anexos_pendentes
+    # nao nulo distingue)
+    restaurados = 0
+    era_sucesso = Documento.erro.is_(None) | Documento.anexos_pendentes.is_not(None)
+    for volta_a, cond in ((DownloadStatus.SUCCESS, era_sucesso), (DownloadStatus.FAILED, ~era_sucesso)):
+        restaurados += s.execute(
+            update(Documento)
+            .where(
+                Documento.job_id == job_id,
+                Documento.status_download == DownloadStatus.PENDING,
+                Documento.minio_path.is_not(None),
+                cond,
+            )
+            .values(status_download=volta_a)
+        ).rowcount
     # os nunca baixados saem, para uma nova execucao redescobri-los (dedup por URL)
     removidos = s.execute(
         delete(Documento).where(
             Documento.job_id == job_id, Documento.status_download == DownloadStatus.PENDING
         )
     ).rowcount
+    # paginas reservadas por este job (muitas nem foram lidas: as tarefas viraram
+    # no-op) ficam livres — senao uma nova execucao as pularia por horas
+    s.execute(delete(CrawledPage).where(CrawledPage.job_id == job_id))
     s.commit()
     if restaurados:
         log.info("Cancelamento do job %s: %d documentos ja baixados mantidos", job_id, restaurados)
     return {"job_id": job_id, "status": job.status, "pendentes_removidos": removidos}
 
 
+class _SaidaZip(io.RawIOBase):
+    """Destino do zipfile que so guarda os bytes ate o proximo pedaco ser
+    enviado (o zip sai enquanto e montado; sem arquivo temporario)."""
+
+    def __init__(self):
+        super().__init__()
+        self._partes: list[bytes] = []
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, b) -> int:
+        self._partes.append(bytes(b))
+        return len(b)
+
+    def tira(self) -> bytes:
+        out = b"".join(self._partes)
+        self._partes.clear()
+        return out
+
+
+# zips montados ao mesmo tempo (cada um le o disco inteiro da tarefa)
+_ZIPS = threading.BoundedSemaphore(config.ZIP_SIMULTANEOS)
+
+
+class _ZipEmPartes:
+    """Corpo do download: zip montado em partes de ate 1 MB lidas do disco. A
+    vaga em _ZIPS e devolvida no fim, se o navegador desistir no meio ou se o
+    envio nem comecar."""
+
+    def __init__(self, chaves: list[str]):
+        self.chaves = chaves
+        self._livre = False
+
+    def _devolve_vaga(self) -> None:
+        if not self._livre:
+            self._livre = True
+            _ZIPS.release()
+
+    def __del__(self):
+        self._devolve_vaga()
+
+    def __iter__(self):
+        try:
+            saida = _SaidaZip()
+            with zipfile.ZipFile(saida, "w", allowZip64=True) as zf:
+                for key in self.chaves:
+                    caminho = storage.caminho(key)
+                    try:
+                        info = zipfile.ZipInfo.from_file(caminho, arcname=key)
+                        arquivo = open(caminho, "rb")
+                    except OSError:
+                        log.warning("Arquivo ausente ao montar zip: %s", key)
+                        continue
+                    info.compress_type = zipfile.ZIP_DEFLATED if key.lower().endswith(".csv") else zipfile.ZIP_STORED
+                    with arquivo, zf.open(info, "w") as destino:
+                        for bloco in iter(lambda: arquivo.read(1024 * 1024), b""):
+                            destino.write(bloco)
+                            pedaco = saida.tira()
+                            if pedaco:
+                                yield pedaco
+                    yield saida.tira()
+            yield saida.tira()  # diretorio central do zip
+        finally:
+            self._devolve_vaga()
+
+
 @router.get("/jobs/{job_id}/download")
 def download_job(job_id: uuid.UUID, s: Session = Depends(get_session)):
-    """Zip com todos os arquivos (PDF/CSV) ja baixados do job."""
+    """Zip com todos os arquivos (PDF/CSV) ja baixados do job. Sai enquanto e
+    montado: antes o zip inteiro era gravado num arquivo temporario antes do
+    primeiro byte (o tamanho da tarefa em dobro no disco da API, e o navegador
+    esperando). No maximo ZIP_SIMULTANEOS ao mesmo tempo (429 acima disso)."""
     job = s.get(ScrapingJob, job_id)
     if job is None:
         raise HTTPException(404, "Job nao encontrado")
@@ -189,27 +296,21 @@ def download_job(job_id: uuid.UUID, s: Session = Depends(get_session)):
         )
         .distinct()
     ).scalars().all()
-    if not paths:
+    chaves = []
+    for mp in paths:
+        key = storage.chave(mp)
+        if storage.existe(key):
+            chaves.append(key)
+        else:
+            log.warning("Arquivo ausente ao montar zip: %s", key)
+    if not chaves:
         raise HTTPException(404, "Esta tarefa ainda nao tem arquivos baixados")
-    fd, tmp_path = tempfile.mkstemp(suffix=".zip")
-    os.close(fd)
-    try:
-        with zipfile.ZipFile(tmp_path, "w", allowZip64=True) as zf:
-            for mp in paths:
-                key = storage.chave(mp)
-                tipo = zipfile.ZIP_DEFLATED if key.lower().endswith(".csv") else zipfile.ZIP_STORED
-                if not storage.existe(key):
-                    log.warning("Arquivo ausente ao montar zip: %s", key)
-                    continue
-                zf.write(storage.caminho(key), arcname=key, compress_type=tipo)
-    except Exception:
-        os.remove(tmp_path)
-        raise
-    return FileResponse(
-        tmp_path,
-        media_type="application/zip",
-        filename=f"tarefa-{str(job_id)[:8]}.zip",
-        background=BackgroundTask(os.remove, tmp_path),
+    if not _ZIPS.acquire(blocking=False):
+        raise HTTPException(429, "Já há downloads em .zip em andamento — tente de novo em alguns minutos",
+                            headers={"Retry-After": "60"})
+    return StreamingResponse(
+        _ZipEmPartes(chaves), media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="tarefa-{str(job_id)[:8]}.zip"'},
     )
 
 
@@ -396,8 +497,9 @@ def resumo_painel(s: Session = Depends(get_session)):
         "guardado": guardado,
         "disco": guarda_disco.estado(),
         "ultimas_24h": {"baixados": ok_24h, "falhas": falhas_24h},
-        "falhas": {
-            "total": docs.get(DownloadStatus.FAILED, 0),
+        "falhas": {  # mesma conta da lista de falhas (planilhas com anexos faltando entram)
+            "total": docs.get(DownloadStatus.FAILED, 0)
+            + s.execute(select(func.count(Documento.id)).where(so_anexos_faltando())).scalar_one(),
             "na_fila_de_erros": filas.get(config.Q_DEAD, -1),
         },
         "sem_dados": docs.get(DownloadStatus.SEM_DADOS, 0),
@@ -527,13 +629,46 @@ def reprocessar(slug: str, s: Session = Depends(get_session)):
     return {"job_id": str(job.id), "itens": n, "sem_bruto": sem}
 
 
+def _site(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        return (urlsplit((url or "").replace("{page}", "1")).hostname or "").rstrip(".").lower()
+    except ValueError:
+        return ""
+
+
+def _com_cabecalhos_guardados(cfg: coleta.ColetaConfig, sec: Optional[Secretaria]) -> coleta.ColetaConfig:
+    """O painel recebe os cabecalhos mascarados: o que volta com a mascara
+    recebe o valor guardado na fonte (mesmo nome de cabecalho) — so se o
+    endereco continua no mesmo site. Trocar o site e mandar a mascara entregaria
+    a chave guardada a um servidor qualquer (no "Testar", na hora)."""
+    dados = (sec.coleta or {}) if sec is not None else {}
+    guardado = dados.get("cabecalhos", "")
+    if coleta.MASCARA not in cfg.cabecalhos:
+        return cfg
+    antes = _site(dados.get("url") or (sec.url_base if sec is not None else ""))
+    if guardado.strip() and _site(cfg.url) != antes:
+        raise HTTPException(400, f"O endereço mudou de site ({antes or '?'} → {_site(cfg.url) or '?'}): "
+                                 "digite de novo os valores dos cabeçalhos — os guardados só valem para o site antigo")
+    try:
+        return coleta.ColetaConfig(**{**cfg.model_dump(),
+                                      "cabecalhos": coleta.restaura_cabecalhos(cfg.cabecalhos, guardado)})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
 @router.post("/coletas/testar")
-def testar_coleta(cfg: coleta.ColetaConfig):
-    """Pre-visualiza a coleta (1a pagina, sem gravar nada): colunas + primeiras linhas."""
+def testar_coleta(cfg: coleta.ColetaConfig, fonte: Optional[uuid.UUID] = None,
+                  s: Session = Depends(get_session)):
+    """Pre-visualiza a coleta (1a pagina, sem gravar nada): colunas + primeiras linhas.
+    `fonte` = id da fonte em edicao (os cabecalhos mascarados usam os guardados)."""
+    sec = s.get(Secretaria, fonte) if fonte else None
+    cfg = _com_cabecalhos_guardados(cfg, sec if sec is not None and sec.tipo == "coleta" else None)
     try:
         return coleta.testar(cfg)
     except Exception as exc:
-        log.info("Teste de coleta falhou: %s", exc)
+        log.info("Teste de coleta falhou: %s", _sem_token(str(exc)))
         raise HTTPException(400, _erro_legivel(exc))
 
 
@@ -562,21 +697,28 @@ def investigar_coleta(req: DetectarIn):
         raise HTTPException(400, _erro_legivel(exc))
 
 
+def _sem_token(texto: str) -> str:
+    """Tira o token do Chrome headless (vai na URL do servico) das mensagens."""
+    from app import http_client
+
+    return http_client.sem_token(texto)
+
+
 def _erro_legivel(exc: Exception) -> str:
     import httpx
 
     if isinstance(exc, httpx.HTTPStatusError):
-        return f"O site respondeu HTTP {exc.response.status_code} para {exc.request.url}"
+        return _sem_token(f"O site respondeu HTTP {exc.response.status_code} para {exc.request.url}")
     if isinstance(exc, httpx.HTTPError):
-        return f"Nao consegui acessar o site: {exc}"
+        return _sem_token(f"Nao consegui acessar o site: {exc}")
     if isinstance(exc, ValueError) and "Expecting value" in str(exc):
         return "A resposta nao e JSON — se e uma pagina web, use o modo 'tabela HTML'"
-    return str(exc)
+    return _sem_token(str(exc))
 
 
 def _destino_ok(cfg: coleta.ColetaConfig) -> None:
     try:
-        coleta.checa_destino(cfg.url.replace("{page}", str(cfg.pagina_inicial)))
+        coleta.checa_destino(coleta.primeiro_endereco(cfg))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 
@@ -661,6 +803,16 @@ def _guarda_envio(sigla: str, nome: str, tmp, tamanho: int, digest: str) -> dict
     return {"sigla": sigla, "arquivo": nome, "tamanho_bytes": tamanho, "substituiu": not novo}
 
 
+@router.get("/coletas/catalogo")
+def catalogo_de_bases():
+    """Bases publicas ja conferidas: as que tem coleta automatica vem com a
+    configuracao pronta (o painel preenche o formulario); as outras, com o
+    motivo e o jeito de obter os dados."""
+    from app import catalogo_bases
+
+    return catalogo_bases.lista()
+
+
 @router.post("/coletas", response_model=SecretariaOut, status_code=status.HTTP_201_CREATED)
 def create_coleta(req: ColetaIn, s: Session = Depends(get_session)):
     cfg = coleta.ColetaConfig(**req.model_dump(exclude={"sigla", "is_ativa"}))
@@ -684,6 +836,7 @@ def update_coleta(sec_id: uuid.UUID, cfg: coleta.ColetaConfig, s: Session = Depe
     sec = s.get(Secretaria, sec_id)
     if sec is None or sec.tipo != "coleta":
         raise HTTPException(404, "Fonte de coleta nao encontrada")
+    cfg = _com_cabecalhos_guardados(cfg, sec)
     _destino_ok(cfg)
     sec.url_base = cfg.url[:255]
     sec.coleta_json = cfg.model_dump_json()
@@ -711,6 +864,7 @@ def delete_secretaria(sec_id: uuid.UUID, s: Session = Depends(get_session)):
     job_ids = select(ScrapingJob.id).where(ScrapingJob.secretaria_id == sec_id)
     n_docs = s.execute(delete(Documento).where(Documento.secretaria_id == sec_id)).rowcount
     s.execute(delete(JobPending).where(JobPending.job_id.in_(job_ids)))
+    s.execute(delete(UnidadeFeita).where(UnidadeFeita.job_id.in_(job_ids)))
     s.execute(delete(CrawledPage).where(CrawledPage.job_id.in_(job_ids)))
     s.execute(delete(ScrapingJob).where(ScrapingJob.secretaria_id == sec_id))
     s.delete(sec)
@@ -741,19 +895,20 @@ def _nome_fonte(chave: str) -> str:
 def listar_falhas(s: Session = Depends(get_session)):
     """Falhas agrupadas por fonte e motivo, com as mais recentes como exemplo."""
     rows = s.execute(
-        select(Documento.url_origem, Documento.erro, Documento.created_at, Secretaria.sigla)
+        select(Documento.url_origem, Documento.erro, Documento.created_at, Secretaria.sigla,
+               Documento.anexos_pendentes)
         .join(Secretaria, Secretaria.id == Documento.secretaria_id)
-        .where(Documento.status_download == DownloadStatus.FAILED)
+        .where(or_(Documento.status_download == DownloadStatus.FAILED, so_anexos_faltando()))
         .order_by(Documento.created_at.desc())
     ).all()
     grupos: dict = {}
-    for url, erro, quando, sigla in rows:
+    for url, erro, quando, sigla, pendentes in rows:
         fonte = fonte_do_documento(url, sigla)
         motivo = (erro or "")[:90]
         g = grupos.setdefault((fonte, motivo), {
             "fonte": fonte, "fonte_nome": _nome_fonte(fonte),
             "motivo": motivo, "motivo_texto": erro or SEM_MOTIVO,
-            "permanente": bool(erro and erro.startswith(ERROS_PERMANENTES)),
+            "permanente": falha_permanente(erro, pendentes),
             "quantidade": 0, "exemplos": [],
         })
         g["quantidade"] += 1
@@ -951,14 +1106,12 @@ def drive_enviar(req: DriveEnvio, s: Session = Depends(get_session)):
     pasta_id = pasta_drive_do_link(req.link)
     if not pasta_id:
         raise HTTPException(400, "Link inválido: cole o link da PASTA do Drive (…/drive/folders/…)")
-    sub = req.subpasta.strip().strip("/")
-    if sub:
-        try:
-            ok = storage.caminho(sub).is_dir()
-        except ValueError:
-            ok = False
-        if not ok:
-            raise HTTPException(400, f"A pasta '{sub}' não existe nos arquivos guardados")
+    try:
+        sub = storage.subpasta_visivel(req.subpasta)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if sub and not storage.caminho(sub).is_dir():
+        raise HTTPException(400, f"A pasta '{sub}' não existe nos arquivos guardados")
     rodando = s.execute(select(func.count(ScrapingJob.id)).where(
         ScrapingJob.tipo == "drive", ScrapingJob.status == JobStatus.RUNNING)).scalar_one()
     if rodando:
@@ -1451,6 +1604,13 @@ def progresso_tarefas(s: Session = Depends(get_session)):
                     else "falhou"
                 )
             )
+            if ok and not rodando:
+                try:
+                    aviso = json.loads(job.progresso_json or "{}").get("aviso")
+                except (ValueError, AttributeError):
+                    aviso = None
+                if aviso:
+                    t["texto"] += f" · atenção: {aviso}"
         else:
             urls = s.execute(
                 select(Documento.url_origem).where(Documento.job_id == job.id).limit(3000)
@@ -1490,6 +1650,15 @@ def progresso_tarefas(s: Session = Depends(get_session)):
                     # tarefa antiga cujos anos foram reassumidos por uma rodada mais nova
                     t["percentual"] = 100 if job.status == JobStatus.COMPLETED else None
                     t["texto"] = "concluída (os anos dela foram refeitos em uma rodada mais nova)"
+        if job.tipo != "drive" and job.status == JobStatus.FAILED:
+            # o motivo gravado pela tarefa (site fora do ar, tempo esgotado, parou
+            # sem terminar...) — antes a falha aparecia como "concluida, nada novo"
+            try:
+                erro = json.loads(job.progresso_json or "{}").get("erro")
+            except (ValueError, AttributeError):
+                erro = None
+            if erro:
+                t["texto"] = f"falhou: {erro}"
         tarefas.append(t)
 
     em_curso = [t for t in tarefas if t["situacao"] == "RUNNING"]
@@ -2065,10 +2234,11 @@ def relatorio_cobertura(
         w.writerow(["dado", "orgao", "unidades", "com_dados", "sem_dados_na_fonte", "falharam", "pendentes",
                     "de", "ate", "periodos_com_falha", "periodos_faltando", "bytes", "atualizado"])
         for r in saida:
-            w.writerow([r["nome"], r["orgao"], r["total"], r["com_dados"], r["sem_dados"], r["falharam"],
-                        r["pendentes"], r["de"], r["ate"], " ".join(r["periodos_com_falha"]),
-                        " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else ""),
-                        r["bytes"], r["atualizado"] or ""])
+            w.writerow([celula_segura(v) for v in (
+                r["nome"], r["orgao"], r["total"], r["com_dados"], r["sem_dados"], r["falharam"],
+                r["pendentes"], r["de"], r["ate"], " ".join(r["periodos_com_falha"]),
+                " ".join(r["lacunas"]) + (" ..." if r["lacunas_n"] > len(r["lacunas"]) else ""),
+                r["bytes"], r["atualizado"] or "")])
         return Response(
             content=("\ufeff" + buf.getvalue()).encode("utf-8"), media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="relatorio-coletas.csv"'},
