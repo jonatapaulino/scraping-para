@@ -55,7 +55,7 @@ BASES: list[dict] = [
         "id": "ibama-embargos", "sigla": "IBAMA-EMB", "situacao": "automatica",
         "nome": "IBAMA — áreas embargadas no Pará", "orgao": "IBAMA",
         "obs": "Serviço público de mapas do IBAMA (ArcGIS), 2.000 registros por pedido, sem a geometria. "
-               "As datas vêm em milissegundos desde 1970. Traz nome e CPF/CNPJ do embargado, como o IBAMA publica.",
+               "As datas vêm em milissegundos desde 1970. Traz nome e CPF/CNPJ do embargado, como o IBAMA publica. DADO PESSOAL: esses campos ficam só no servidor; não repasse o arquivo bruto nem leve para fora sem tirar ou mascarar nome e CPF/CNPJ.",
         "config": {"url": _EMBARGOS, "modo": "json", "caminho": "features.*.attributes",
                    "passo": 2000, "max_paginas": 40},
     },
@@ -63,7 +63,7 @@ BASES: list[dict] = [
         "id": "ibama-asv", "sigla": "IBAMA-ASV", "situacao": "automatica",
         "nome": "IBAMA — autorizações de supressão de vegetação (SINAFLOR)", "orgao": "IBAMA",
         "obs": "Arquivo do portal de dados abertos do IBAMA: um .zip com o CSV do país inteiro; o filtro deixa "
-               "só o Pará. Traz nome e CPF/CNPJ do detentor, como o IBAMA publica.",
+               "só o Pará. Traz nome e CPF/CNPJ do detentor, como o IBAMA publica. DADO PESSOAL: esses campos ficam só no servidor; não repasse o arquivo bruto nem leve para fora sem tirar ou mascarar nome e CPF/CNPJ.",
         "config": {"url": "https://dadosabertos.ibama.gov.br/dados/SINAFLOR/AutSuprVegetacao/"
                           "autorizacoesSupressaoVegetacao_csv.zip",
                    "modo": "planilha", "filtro": "UF = PA"},
