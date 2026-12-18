@@ -42,7 +42,7 @@ check(mudados == {U["tamanho"], U["data"], U["falhou"]}, f"so os que mudaram ou 
 
 # a coleta poe os mudados na fila, no mesmo registro
 fila = []
-tasks._enqueue_download = lambda url, job_id, sec_id, doc_id: fila.append(url)
+tasks.download_document.apply_async = lambda args, **kw: fila.append(args[0]["url"])  # as filhas saem por _publica_filhos
 tasks.coleta.buscar_linhas = lambda cfg, **k: [{"url": u} for u in U.values()]
 with SessionLocal() as s:
     novo = ScrapingJob(secretaria_id=sid, status=JobStatus.RUNNING, tipo="coleta")

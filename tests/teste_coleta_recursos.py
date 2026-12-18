@@ -133,7 +133,7 @@ GEO = {"features": [{"type": "Feature", "geometry": {"coordinates": [[1, 2]]}, "
                     {"type": "Feature", "geometry": None, "properties": {"cod": 2, "nome": "B"}}]}
 check(coleta.linhas_json(GEO, "features.*.properties") == [{"cod": 1, "nome": "A"}, {"cod": 2, "nome": "B"}],
       "features.*.properties: so os atributos, sem o prefixo nem a geometria")
-check(list(coleta.linhas_json(GEO, "features")[0])[:2] == ["type", "geometry.coordinates"], "sem o *: como antes (achatado)")
+check(list(coleta.linhas_json(GEO, "features")[0]) == ["cod", "nome"], "sem o *: lista de feicoes GeoJSON/ArcGIS tambem entrega so os atributos (como nas fontes antigas daqui)")
 check(coleta.linhas_json({"a": [{"b": [{"x": 1}, {"x": 2}]}, {"b": [{"x": 3}]}]}, "a.*.b") == [{"x": 1}, {"x": 2}, {"x": 3}],
       "* sobre listas dentro de listas: junta tudo")
 e = erro_de(lambda: coleta.linhas_json(GEO, "features.*.atributos"))

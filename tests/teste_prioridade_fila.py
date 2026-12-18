@@ -63,7 +63,8 @@ def monta(com_download_recente, espera_recente=False):
         job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING)
         s.add(job)
         s.flush()
-        s.add(JobPending(job_id=job.id, pending=1))
+        s.add(JobPending(job_id=job.id, pending=1,
+                         atividade_em=datetime.now(timezone.utc) if com_download_recente else velho))
         esperando = Documento(secretaria_id=sec.id, job_id=job.id, url_origem=f"x://{uuid.uuid4()}",
                               status_download=DownloadStatus.PENDING, created_at=velho,
                               proxima_tentativa=(datetime.now(timezone.utc) + timedelta(minutes=10)) if espera_recente else None)

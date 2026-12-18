@@ -16,7 +16,7 @@ def check(cond, msg):
 
 
 init_db()
-c = TestClient(app)
+c = TestClient(app, base_url="http://localhost:8000")
 BIN = {"Content-Type": "application/octet-stream"}
 
 

@@ -24,7 +24,7 @@ config.DOWNLOAD_DELAY_SECONDS = 0
 CONTEUDO: dict[str, bytes] = {}
 
 
-def baixa_falso(client, url, tmp):
+def baixa_falso(client, url, tmp, qualquer=False):
     dados = CONTEUDO[url]
     tmp.write(dados)
     return len(dados), dados[:5], False, hashlib.sha256(dados)
