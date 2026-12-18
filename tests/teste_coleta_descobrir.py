@@ -46,11 +46,11 @@ try:
     check(False, "{offset} sem 'passo' deveria ser recusado")
 except ValueError:
     check(True, "{offset} sem 'passo' e recusado, com a explicacao")
-cfg = coleta.ColetaConfig(url="https://x.pa.gov.br/a?startIndex={offset}", passo=1000, max_paginas=10)
+cfg = coleta.ColetaConfig(url="https://x.pa.gov.br/a?startIndex={offset}", passo=2, max_paginas=10)
 check(cfg.modo == "json" and coleta.ColetaConfig(url="https://x.pa.gov.br/a.csv", modo="csv").modo == "csv", "modo csv aceito")
 
 visitadas = []
-paginas = {0: [{"k": 1}, {"k": 2}], 1000: [{"k": 3}], 2000: []}
+paginas = {0: [{"k": 1}, {"k": 2}], 2: [{"k": 3}], 4: []}
 
 
 def falsa(cfg_, url):
@@ -61,12 +61,12 @@ def falsa(cfg_, url):
 _orig = coleta._pagina
 coleta._pagina = falsa
 out = list(coleta.buscar_linhas(cfg))
-check([r["k"] for r in out] == [1, 2, 3], f"anda de 1000 em 1000 e para na pagina vazia ({[r['k'] for r in out]})")
-check([u.rsplit("=", 1)[1] for u in visitadas] == ["0", "1000", "2000"], f"{{offset}} vira 0, 1000, 2000 ({visitadas})")
+check([r["k"] for r in out] == [1, 2, 3], f"anda de 2 em 2 (o passo) e para na pagina vazia ({[r['k'] for r in out]})")
+check([u.rsplit("=", 1)[1] for u in visitadas] == ["0", "2", "4"], f"{{offset}} vira 0, 2, 4 ({visitadas})")
 visitadas.clear()
 coleta._pagina = lambda cfg_, url: (visitadas.append(url), [{"k": len(visitadas)}])[1]
-list(coleta.buscar_linhas(coleta.ColetaConfig(url="https://x.pa.gov.br/a?p={page}&i={offset}", passo=50, max_paginas=3, pagina_inicial=5)))
-check(visitadas == ["https://x.pa.gov.br/a?p=5&i=0", "https://x.pa.gov.br/a?p=6&i=50", "https://x.pa.gov.br/a?p=7&i=100"],
+list(coleta.buscar_linhas(coleta.ColetaConfig(url="https://x.pa.gov.br/a?p={page}&i={offset}", passo=1, max_paginas=3, pagina_inicial=5)))
+check(visitadas == ["https://x.pa.gov.br/a?p=5&i=0", "https://x.pa.gov.br/a?p=6&i=1", "https://x.pa.gov.br/a?p=7&i=2"],
       f"{{page}} e {{offset}} juntos nao se atrapalham ({visitadas})")
 coleta._pagina = _orig
 
