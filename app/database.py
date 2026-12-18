@@ -34,8 +34,19 @@ _ADDITIVE_COLUMNS = {
     "documento": [("downloaded_at", "TIMESTAMP WITH TIME ZONE"), ("erro", "TEXT"),
                   ("notificado_em", "TIMESTAMP WITH TIME ZONE"),
                   ("proxima_tentativa", "TIMESTAMP WITH TIME ZONE"),
-                  ("alterado_em", "TIMESTAMP WITH TIME ZONE")],
+                  ("alterado_em", "TIMESTAMP WITH TIME ZONE"),
+                  ("atividade_em", "TIMESTAMP WITH TIME ZONE"), ("anexos_pendentes", "BOOLEAN")],
+    "job_pending": [("atividade_em", "TIMESTAMP WITH TIME ZONE DEFAULT now()")],
 }
+
+# Indices criados depois do deploy inicial (create_all nao mexe em tabela existente)
+_INDICES = (
+    "CREATE INDEX IF NOT EXISTS ix_crawled_page_job_id ON crawled_page (job_id)",
+)
+
+# Chave da trava (pg_advisory_lock) das migracoes: API e workers sobem juntos e
+# rodavam os mesmos ALTER/CREATE ao mesmo tempo (erro 'ja existe' no startup)
+_TRAVA_MIGRACAO = 7_310_042
 
 
 def _columns(conn, table: str) -> set[str]:
@@ -105,6 +116,9 @@ def _migrate() -> None:
             conn.execute(text("ALTER TABLE documento ALTER COLUMN tamanho_bytes TYPE BIGINT"))
             log.info("Coluna documento.tamanho_bytes ampliada para BIGINT")
     models.Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        for ddl in _INDICES:
+            conn.execute(text(ddl))
     # Valores novos nos enums nativos do Postgres (create_all nao altera tipos
     # existentes). ADD VALUE nao roda dentro de transacao em versoes antigas -> AUTOCOMMIT.
     for tipo, valor in (("jobstatus", "CANCELLED"), ("downloadstatus", "SEM_DADOS"),
@@ -116,13 +130,28 @@ def _migrate() -> None:
             log.exception("Nao foi possivel adicionar %s ao enum %s", valor, tipo)
 
 
+def _com_trava_de_migracao(fn) -> None:
+    """Roda `fn` segurando a trava de migracao do Postgres (uma conexao propria,
+    fora das transacoes): so um processo migra por vez; os outros esperam e,
+    quando entram, as migracoes idempotentes ja nao tem o que fazer."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as trava:
+        trava.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _TRAVA_MIGRACAO})
+        try:
+            fn()
+        finally:
+            trava.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _TRAVA_MIGRACAO})
+
+
 def init_db(attempts: int = 30, delay: float = 2.0) -> None:
     from app import models
 
+    def _migra_tudo():
+        models.Base.metadata.create_all(engine)
+        _migrate()
+
     for i in range(attempts):
         try:
-            models.Base.metadata.create_all(engine)
-            _migrate()
+            _com_trava_de_migracao(_migra_tudo)
             return
         except (OperationalError, ProgrammingError) as exc:
             if i == attempts - 1:
