@@ -35,7 +35,7 @@ arc = {"features": [{"attributes": {"OBJECTID": 1, "nome": "A"}, "geometry": {"x
                     {"attributes": {"OBJECTID": 2, "nome": "B"}, "geometry": {"x": 3, "y": 4}}]}
 l = coleta.linhas_json(arc)
 check(l == [{"OBJECTID": 1, "nome": "A"}, {"OBJECTID": 2, "nome": "B"}], f"linhas ArcGIS: so os atributos, sem o desenho ({l})")
-check("geometria" in coleta.linhas_json(arc, "", True)[0], "...e com 'incluir geometria' o desenho entra")
+check("geometria" in coleta.linhas_json(arc, "", incluir_geometria=True)[0], "...e com 'incluir geometria' o desenho entra")
 check(coleta.linhas_json({"attributes": {"a": 1}}) == [{"attributes.a": 1}], "JSON comum com a palavra 'attributes' nao e confundido com ArcGIS")
 d = coleta.detectar("https://services.arcgis.com/abc/arcgis/rest/services/Obras/FeatureServer/0")
 check(d["tipo"] == "arcgis" and d["sugestao"]["passo"] == 1000, "colar o link de uma camada ArcGIS ja monta a coleta")

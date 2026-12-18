@@ -23,7 +23,7 @@ feicoes = {"type": "FeatureCollection", "totalFeatures": 2, "features": [
 l = coleta.linhas_json(feicoes)
 check(len(l) == 2 and l[0] == {"state": "PA", "year": 2022, "area_km": 1.5, "feicao_id": "a.1"}, f"GeoJSON: cada feicao vira uma linha com as propriedades, sem o desenho ({l[0]})")
 check("geometria" not in l[0] and "geometry.type" not in l[0], "...e a geometria nao entra por padrao")
-g = coleta.linhas_json(feicoes, "", True)
+g = coleta.linhas_json(feicoes, "", incluir_geometria=True)
 check(json.loads(g[0]["geometria"]) == {"type": "Point", "coordinates": [1, 2]} and "geometria" not in g[1], "com 'incluir geometria', o desenho entra como texto; feicao sem desenho fica sem a coluna")
 check(coleta.linhas_json(feicoes, "features")[1]["state"] == "MT", "caminho 'features' tambem funciona")
 check(coleta.linhas_json({"dados": [{"a": 1, "b": {"c": 2}}]}) == [{"a": 1, "b.c": 2}], "JSON comum continua igual (achata os objetos)")
