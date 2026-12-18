@@ -33,7 +33,7 @@ with SessionLocal() as s:
     docs = s.execute(select(Documento).where(Documento.job_id == job_id)).scalars().all()
     check(len(docs) == 1 and docs[0].status_download == DownloadStatus.FAILED and "site caiu" in (docs[0].erro or ""),
           f"a falha fica registrada com o motivo ({[d.erro for d in docs]})")
-    check(s.get(ScrapingJob, job_id).status == JobStatus.COMPLETED, "e a tarefa nao fica presa")
+    check(s.get(ScrapingJob, job_id).status in (JobStatus.COMPLETED, JobStatus.FAILED), "e a tarefa nao fica presa (sem arquivo nenhum, fecha como falha)")
 
 print("falhas:", falhas)
 raise SystemExit(1 if falhas else 0)

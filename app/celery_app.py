@@ -1,4 +1,6 @@
 import logging
+import os
+import tempfile
 
 from celery import Celery
 from celery.schedules import crontab
@@ -67,6 +69,16 @@ celery.conf.update(
     worker_prefetch_multiplier=1,
     task_ignore_result=True,
     broker_connection_retry_on_startup=True,
+    # bem abaixo do consumer_timeout (12 h) do RabbitMQ — ver config.TAREFA_LIMITE_*
+    task_soft_time_limit=config.TAREFA_LIMITE_BRANDO_S,
+    task_time_limit=config.TAREFA_LIMITE_S,
+    # o broker confirma cada publicacao: mensagem que nao entrou na fila vira erro
+    # (e a unidade e fechada) em vez de sumir em silencio
+    broker_transport_options={"confirm_publish": True},
+    # agenda do Beat em /tmp: a pasta da aplicacao (/srv) e do root e o Beat
+    # pode rodar sem root (APP_UID); o arquivo nunca esteve num volume (some ao
+    # recriar o conteiner), entao mudar o lugar nao muda o comportamento
+    beat_schedule_filename=os.path.join(tempfile.gettempdir(), "celerybeat-schedule"),
 )
 
 

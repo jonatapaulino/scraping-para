@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Literal, Optional
 from urllib.parse import urlparse
 
+import regex
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.coleta import ColetaConfig
+from app.coleta import ColetaConfig, oculta_cabecalhos
 from app.models import DownloadStatus, JobStatus
 
 
@@ -103,17 +104,29 @@ class DocumentoOut(BaseModel):
     downloaded_at: Optional[datetime]
 
 
+# textos longos que fazem uma expressao com repeticao aninhada (ex.: (\w|\w\w)+$)
+# demorar demais: o filtro e recusado ao salvar, nao descoberto no meio da coleta
+_SONDAS_FILTRO = ("a" * 3000 + "!", "1" * 3000 + "x", "/edital-" * 400 + "!", "_ " * 1500 + "!")
+
+
 def _check_filtro(v: Optional[str]) -> Optional[str]:
-    """None = padrao global; '*' ou '' = todos os PDFs (guardado como ''); senao regex valida."""
+    """None = padrao global; '*' ou '' = todos os PDFs (guardado como ''); senao
+    regex valida e que nao demora demais (o crawl confere cada link com tempo
+    maximo — tasks._pdf_allow)."""
     if v is None:
         return None
     v = v.strip()
     if v in ("", "*"):
         return ""
     try:
-        re.compile(v)
-    except re.error as exc:
+        padrao = regex.compile(v, regex.IGNORECASE)
+    except regex.error as exc:
         raise ValueError(f"Filtro invalido (regex): {exc}")
+    try:
+        for sonda in _SONDAS_FILTRO:
+            padrao.search(sonda, timeout=0.2)
+    except TimeoutError:
+        raise ValueError("Filtro lento demais (repetição aninhada, ex.: (a+)+) — simplifique a expressão")
     return v
 
 
@@ -193,3 +206,11 @@ class SecretariaOut(BaseModel):
     agendada: bool = False
     agenda_hora: str = "06:00"
     agenda_frequencia: str = "diaria"
+
+    @field_validator("coleta")
+    @classmethod
+    def _sem_segredos(cls, v: Optional[dict]) -> Optional[dict]:
+        """O painel nunca recebe o valor dos cabecalhos (chaves de API)."""
+        if v and v.get("cabecalhos"):
+            v = {**v, "cabecalhos": oculta_cabecalhos(str(v["cabecalhos"]))}
+        return v

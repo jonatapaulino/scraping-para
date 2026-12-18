@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from app import tasks
+from app import config, tasks
 from app.database import SessionLocal, init_db
 from app.models import ColetaFila, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria
 
@@ -63,7 +63,8 @@ def monta(com_download_recente, espera_recente=False):
         job = ScrapingJob(secretaria_id=sec.id, status=JobStatus.RUNNING)
         s.add(job)
         s.flush()
-        s.add(JobPending(job_id=job.id, pending=1))
+        s.add(JobPending(job_id=job.id, pending=1,
+                         atividade_em=datetime.now(timezone.utc) if com_download_recente else velho))
         esperando = Documento(secretaria_id=sec.id, job_id=job.id, url_origem=f"x://{uuid.uuid4()}",
                               status_download=DownloadStatus.PENDING, created_at=velho,
                               proxima_tentativa=(datetime.now(timezone.utc) + timedelta(minutes=10)) if espera_recente else None)
@@ -77,6 +78,7 @@ def monta(com_download_recente, espera_recente=False):
 
 
 andando, parada, pausada = monta(True), monta(False), monta(False, espera_recente=True)
+tasks.broker.queue_depths = lambda: {config.Q_DISCOVERY: 0, config.Q_DOWNLOAD: 0}  # filas vazias: vale o prazo curto
 tasks.reconcile_stalled()
 with SessionLocal() as s:
     check(s.get(Documento, andando).status_download == DownloadStatus.PENDING,

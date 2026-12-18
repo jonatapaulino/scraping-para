@@ -43,8 +43,8 @@ check(coleta.ColetaConfig(url="https://x.pa.gov.br/a", modo="arquivos").modo == 
 # --- a task: insere os documentos, enfileira e fecha o job quando a fila drena ---
 init_db()
 enfileirados = []
-tasks.download_document.apply_async = lambda args: enfileirados.append(args[0]["url"])
-coleta.buscar_linhas = lambda cfg, pausa=0: iter(LISTA)
+tasks.download_document.apply_async = lambda args, **kw: enfileirados.append(args[0]["url"])
+coleta.buscar_linhas = lambda cfg, pausa=0, avisos=None: iter(LISTA)
 
 with SessionLocal() as s:
     sec = Secretaria(sigla="LISTA_T", url_base="https://api.exemplo.pa.gov.br", tipo="coleta",
@@ -147,9 +147,9 @@ with SessionLocal() as s:
 
 # a task do modo pasta usa a lista de arquivos da pagina (sem passar pelo filtro de Drive/portal)
 enfileirados.clear()
-coleta.buscar_linhas = lambda cfg, pausa=0: iter([{"nome": "a.zip", "tipo": "zip", "url": "https://dados.pa.gov.br/pub/a.zip"},
+coleta.buscar_linhas = lambda cfg, pausa=0, **kw: iter([{"nome": "a.zip", "tipo": "zip", "url": "https://dados.pa.gov.br/pub/a.zip"},
                                                    {"nome": "b.xlsx", "tipo": "xlsx", "url": "https://dados.pa.gov.br/pub/b.xlsx"}])
-tasks.download_document.apply_async = lambda args: enfileirados.append(args[0]["url"])
+tasks.download_document.apply_async = lambda args, **kw: enfileirados.append(args[0]["url"])
 with SessionLocal() as s:
     jp = ScrapingJob(secretaria_id=sec_id, status="RUNNING", tipo="coleta")
     s.add(jp)
@@ -163,7 +163,7 @@ check(sorted(enfileirados) == ["https://dados.pa.gov.br/pub/a.zip", "https://dad
 # --- pasta + disco cheio: o download espera (nao baixa, nao falha) e volta depois ---
 job_d, docs_d = nova_fonte("DISCO_T", "pasta")
 reenviados, antes = [], len(publicados)
-tasks.download_document.apply_async = lambda args, countdown=None: reenviados.append(countdown)
+tasks.download_document.apply_async = lambda args, countdown=None, **kw: reenviados.append(countdown)
 bloq_original = tasks.guarda_disco.bloqueada
 tasks.guarda_disco.bloqueada = lambda *a, **k: True
 tasks.download_document.run({"url": docs_d[0][0], "job_id": str(job_d), "documento_id": str(docs_d[0][1])})

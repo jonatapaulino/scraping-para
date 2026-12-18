@@ -35,7 +35,7 @@ with SessionLocal() as s:
                         minio_path=f"raw-docs/manif_t/2024/a{i}.zip", tamanho_bytes=10, status_download=st))
     s.commit()
 
-c = TestClient(app)
+c = TestClient(app, base_url="http://localhost:8000")
 r = c.get("/api/v1/manifesto", params={"sigla": "manif_t"})
 f = r.json()["fontes"][0]
 check(r.status_code == 200 and "manifest-manif_t.json" in r.headers["content-disposition"], "baixa o arquivo da fonte")

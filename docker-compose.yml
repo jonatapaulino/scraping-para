@@ -15,10 +15,15 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-scraper}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-scraper}
-      # tarefas longas (PNCP com muitos anexos) passam de 30 min -> 4h
-      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit consumer_timeout 14400000"
+      # mensagem entregue e nao confirmada: tarefas longas (PNCP com muitos anexos)
+      # passam de 30 min. 12 h cobre a pior espera no worker (o envio ao Drive
+      # confirma ao comecar e o worker reserva outra mensagem que espera ate um
+      # processo vagar, ~4 h) + a execucao (~4 h) + uma nova tentativa agendada (1 h)
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit consumer_timeout 43200000"
     healthcheck:
-      test: rabbitmq-diagnostics -q ping
+      # 'ping' ja responde com a porta 5672 ainda fechada: a API e os workers
+      # subiam cedo demais e comecavam com 'Connection refused'
+      test: rabbitmq-diagnostics -q check_port_connectivity
       interval: 10s
       timeout: 5s
       retries: 10
@@ -51,6 +56,16 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     shm_size: 1gb
+    # o Chrome roda paginas de terceiros: sem nenhuma permissao especial do
+    # sistema, e sem como ganhar alguma depois
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # rede propria: o Chrome abre paginas de terceiros e nao pode alcancar
+    # rabbitmq, postgres e flower (so a API e os workers que o chamam entram
+    # aqui, e a API recusa o que chega dele — app/seguranca.py)
+    networks:
+      - navegador
 
   api:
     restart: unless-stopped
@@ -69,8 +84,11 @@ services:
     env_file: .env
     volumes:
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
+      # autorizacao do Drive e senha do e-mail: FORA da pasta de arquivos
+      - segredos-data:/segredos
     ports:
       - "${PAINEL_BIND:-127.0.0.1}:8000:8000"
+    networks: [default, navegador]  # "Testar" de coleta com Chrome usa o browserless
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -84,6 +102,7 @@ services:
     env_file: .env
     volumes:
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
+    networks: [default, navegador]  # paginas com JavaScript (browserless)
     deploy:
       replicas: 1
     depends_on:
@@ -102,6 +121,8 @@ services:
     volumes:
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
       - ./secrets:/secrets:ro
+      - segredos-data:/segredos  # envio ao Drive (rclone)
+    networks: [default, navegador]  # coletas configuradas com Chrome (browserless)
     deploy:
       replicas: 1
     depends_on:
@@ -119,6 +140,7 @@ services:
     env_file: .env
     volumes:
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
+      - segredos-data:/segredos  # aviso por e-mail (senha do SMTP)
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -147,6 +169,12 @@ services:
       rabbitmq:
         condition: service_healthy
 
+networks:
+  default:
+  # so o Chrome headless e quem o chama (api, worker-discovery, worker-download)
+  navegador:
+
 volumes:
   rabbitmq-data:
   postgres-data:
+  segredos-data:
