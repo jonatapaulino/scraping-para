@@ -123,8 +123,9 @@ MAX_CONTINUACOES = _int("MAX_CONTINUACOES", 20)
 MAX_REENTREGAS = _int("MAX_REENTREGAS", 5)
 # Maior arquivo baixado (documentos dos portais e anexos das contratacoes):
 # acima disso o download para e conta como falha com o motivo, em vez de
-# encher o disco
-ARQUIVO_MAX_BYTES = _int("ARQUIVO_MAX_BYTES", 1024 * 1024 * 1024)
+# encher o disco. Padrao 20 GiB: as bases de microdados (Censo, PNAD, ENEM, SIH)
+# passam de 1 GiB e ja eram baixadas sem teto; o vigia de disco segura o resto
+ARQUIVO_MAX_BYTES = _int("ARQUIVO_MAX_BYTES", 20 * 1024 * 1024 * 1024)
 # Maior pagina/resposta lida para a memoria (HTML do crawl, API ou tabela da
 # coleta, pagina renderizada)
 RESPOSTA_MAX_BYTES = _int("RESPOSTA_MAX_BYTES", 100 * 1024 * 1024)

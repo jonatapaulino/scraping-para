@@ -176,7 +176,7 @@ docker compose up -d --scale worker-discovery=4 --scale worker-download=8
 | `SEED_SECRETARIAS` | — | `SIGLA=url;SIGLA2=url2` p/ cadastrar no boot |
 | `PROXY_POOL` | — | Proxies separados por `;` ou `,` p/ discovery |
 | `DESTINOS_PERMITIDOS` | — | Destinos internos que a coleta PODE acessar (nomes, IPs ou CIDR separados por vírgula) — ver *Segurança* |
-| `ARQUIVO_MAX_BYTES` / `RESPOSTA_MAX_BYTES` | 1 GiB / 100 MB | Maior arquivo baixado / maior página ou resposta lida para a memória (acima: falha com o motivo). `ANEXO_MAX_BYTES` virou `ARQUIVO_MAX_BYTES` |
+| `ARQUIVO_MAX_BYTES` / `RESPOSTA_MAX_BYTES` | 20 GiB / 100 MB | Maior arquivo baixado / maior página ou resposta lida para a memória (acima: falha com o motivo). `ANEXO_MAX_BYTES` virou `ARQUIVO_MAX_BYTES` |
 | `DESCOMPACTADO_MAX_BYTES` | 16 GiB | Coleta de arquivo de dados: maior CSV/planilha aceito dentro de um `.zip` (é lido em fluxo, sem ir para o disco) |
 | `COLETA_MAX_COMBINACOES` | `2000` | Coleta genérica com variáveis: máximo de pedidos (combinações) numa fonte |
 | `TLS_CIFRAS_ANTIGAS` / `TLS_COMPLETA_CADEIA` | `true` / `true` | Ajustes do TLS da coleta, sempre com o certificado conferido — ver *Segurança*. `false` volta ao comportamento antigo |
