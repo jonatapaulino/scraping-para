@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from app import tasks
+from app import config, tasks
 from app.database import SessionLocal, init_db
 from app.models import ColetaFila, Documento, DownloadStatus, JobPending, JobStatus, ScrapingJob, Secretaria
 
@@ -78,6 +78,7 @@ def monta(com_download_recente, espera_recente=False):
 
 
 andando, parada, pausada = monta(True), monta(False), monta(False, espera_recente=True)
+tasks.broker.queue_depths = lambda: {config.Q_DISCOVERY: 0, config.Q_DOWNLOAD: 0}  # filas vazias: vale o prazo curto
 tasks.reconcile_stalled()
 with SessionLocal() as s:
     check(s.get(Documento, andando).status_download == DownloadStatus.PENDING,
