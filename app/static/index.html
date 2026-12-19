@@ -369,7 +369,12 @@
         </div>
       </header>
       <div class="panel-corpo start-form">
-        <div id="secretaria-checks" class="checks"><span class="so-leitor">carregando…</span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:7em"></span><span class="osso ficha" style="--l:9em"></span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:6em"></span></div>
+        <details id="secretaria-box" class="dobra">
+          <summary>Escolher as fontes <span class="hint" id="secretaria-resumo">nenhuma marcada</span></summary>
+          <div class="dobra-corpo">
+            <div id="secretaria-checks" class="checks"><span class="so-leitor">carregando…</span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:7em"></span><span class="osso ficha" style="--l:9em"></span><span class="osso ficha" style="--l:6em"></span><span class="osso ficha" style="--l:5em"></span><span class="osso ficha" style="--l:8em"></span><span class="osso ficha" style="--l:6em"></span></div>
+          </div>
+        </details>
         <div class="linha">
           <label class="campo estreito" title="Vazio = usa a profundidade cadastrada na secretaria (ou o padrão do sistema)"><span class="rotulo">Profundidade</span><input type="number" id="max-depth" placeholder="padrão" min="0" max="10"></label>
           <div class="campo" id="anos-diario" hidden title="Anos do Diário Oficial a baixar">

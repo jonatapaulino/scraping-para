@@ -191,6 +191,7 @@ function transforma(muda, { de = null, para = null, tipo = "secao" } = {}) {
   $("ano-ini").value = atual - 1;
   $("ano-fim").value = atual;
   $("secretaria-checks").addEventListener("change", () => {
+    resumoSecretarias();
     $("anos-diario").hidden = !document.querySelector('#secretaria-checks input[value="IOEPA"]:checked');
   });
 })();
@@ -455,6 +456,12 @@ async function loadSecretarias() {
   desenhaSecretarias();
 }
 
+// a lista de fontes fica recolhida: o resumo diz quantas estao marcadas
+function resumoSecretarias() {
+  const n = document.querySelectorAll("#secretaria-checks input:checked").length;
+  $("secretaria-resumo").textContent = n ? `${n} marcada${n > 1 ? "s" : ""}` : "nenhuma marcada";
+}
+
 function desenhaSecretarias() {
   $("secretaria-checks").innerHTML = secretariasCache.length
     ? secretariasCache
@@ -466,6 +473,7 @@ function desenhaSecretarias() {
         )
         .join("")
     : '<span class="empty">nenhuma cadastrada</span>';
+  resumoSecretarias();
   // botao so com o lapis: o nome vai em title e aria-label
   const lapis = (dados, nome) => ` <button type="button" class="mini icone" ${dados} title="${nome}" aria-label="${nome}">${ico("lapis")}</button>`;
   $("secs-tbody").innerHTML = secretariasCache.length
