@@ -1763,8 +1763,11 @@ async function loadAuto() {
     const cont = {};
     c.datasets.forEach((s) => { const f = esp[s] || c.frequencia; cont[f] = (cont[f] || 0) + 1; });
     const resumo = Object.keys(nome).filter((f) => cont[f]).map((f) => `${cont[f]} ${nome[f]}`).join(", ");
-    if (c.ativa) poeEstado("auto-estado", `Ativo: ${c.datasets.length} dado(s) (${resumo}), às ${c.hora} (Belém).`, "ok");
-    else poeEstado("auto-estado", "Desativado: nenhum dado se atualiza sozinho. Marque o que quer, salve e ligue “Atualizar sozinho”.");
+    const ult = c.ultima_execucao
+      ? ` Última execução: ${new Date(c.ultima_execucao).toLocaleString("pt-BR", { timeZone: "America/Belem", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} (Belém).`
+      : " Ainda não rodou.";
+    if (c.ativa) poeEstado("auto-estado", `Ativo: ${c.datasets.length} dado(s) (${resumo}), às ${c.hora} (Belém).${ult}`, "ok");
+    else poeEstado("auto-estado", `Desativado: nenhum dado se atualiza sozinho. Marque o que quer, salve e ligue “Atualizar sozinho”.${c.ultima_execucao ? ult : ""}`);
   } catch (e) {
     poeEstado("auto-estado", "Não consegui consultar a atualização automática agora.", "erro");
   }
